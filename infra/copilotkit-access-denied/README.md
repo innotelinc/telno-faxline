@@ -15,6 +15,7 @@ Members skip the stage and sign in normally.
 | `mark.svg` | CopilotKit mark, copied from the dashboard |
 | `jakarta-*.woff2` | Plus Jakarta Sans 400/500/600, self-hosted so no font CDN is needed |
 | `apply-authentik.sh` | Idempotent script that creates and wires the Authentik objects |
+| `check-copilotkit-door.py` | Estate check: alerts when sign-in or this page stops working |
 
 ## Deploying the page
 
@@ -66,10 +67,65 @@ What it manages:
 - keeps the application-level policy binding disabled (Authentik's app denial page cannot be
   customised, so the tile stays launchable and non-members land here instead)
 
+## Monitoring
+
+Half-hourly, from the edge's `estate-checks.timer`, `check-copilotkit-door.py` publishes
+`innotel_estate_check_failures{check="copilotkit-door"}`; the estate's existing
+`EstateCheckFailing` rule raises it through the Alertmanager at `192.168.1.44:9093`. The
+Grafana "Checks reporting" panel counts series, so the new check appears there on its own.
+
+It exists because on 2026-11-14 the whole stack was reinstalled on `copilotkit`
+(`192.168.1.114`) and the fresh CLI left its own bootstrap auth in place
+(`AUTH_ISSUER=http://localhost:41313`). Every sign-in then ended at
+`/auth/error?error=Configuration` while the edge, the name and the dashboard's front page
+all looked perfectly healthy — nothing in the estate asked whether signing in *works*.
+
+Four assertions:
+
+1. **providers** — `/auth/providers` names a provider whose `signinUrl` and `callbackUrl`
+   are `https` on `cpk.lab.innotel.us`. A `localhost`, `cpk.localhost` or plain-`http` URL
+   is the CLI bootstrap config and is a failure.
+2. **sign-in starts** — the same POST the page's button makes (`/auth/csrf`, then
+   `/auth/signin/<provider>`) has to redirect to
+   `https://auth.innotel.us/application/o/authorize/` carrying `client_id=cpk-dashboard` and
+   an `https://cpk.lab.innotel.us/auth/callback/…` `redirect_uri`. It stops at the IdP's
+   front door, so it needs no credential. A redirect to `/auth/error?error=…` is reported
+   with the error the person would have seen.
+3. **deny page** — `https://access.lab.innotel.us/` answers 200 and is this page (it names
+   CopilotKit and says "No access"). Its nginx container is independent of the app, so it
+   fails and recovers on its own.
+4. **front page** — `/login` answers 200 and names CopilotKit, so the edge → k3d → frontend
+   hop is tested and not just the API's auth routes.
+
+Exit codes follow the estate convention: `0` clean, `1` a finding, `2` the app did not
+answer at all (which is reported as `EstateCheckCouldNotRun`, not as a pass).
+
+The flow itself — that a non-member is redirected here — is Authentik-side and needs a real
+non-member credential, so this check does not prove it; `apply-authentik.sh` is what
+maintains it.
+
+It runs on the edge, beside the other checks, and is wired into their unit:
+
+```
+scp infra/copilotkit-access-denied/check-copilotkit-door.py \
+    root@192.168.1.71:/opt/innotel/estate-checks/
+```
+
+```
+# /etc/systemd/system/estate-checks.service
+ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/check-copilotkit-door.py --prom ${TEXTFILE_DIR}/estate-check-copilotkit-door.prom
+```
+
+`systemctl daemon-reload` after editing the unit. `TEXTFILE_DIR` is
+`/root/cerulean-backup/authentik`, the directory node-exporter's textfile collector reads.
+
 ## Verifying
 
 ```
 curl -s -o /dev/null -w '%{http_code}\n' https://access.lab.innotel.us/    # 200
+
+# the whole picture in one run, from the edge
+ssh root@192.168.1.71 /opt/innotel/estate-checks/check-copilotkit-door.py
 ```
 
 - Non-member: the authorization flow ends at `https://access.lab.innotel.us/`.

@@ -9,6 +9,11 @@ export class ApiError extends Error {
   }
 }
 
+// Where this workspace is mounted. The console serves it under /faxline, and
+// every request and link has to carry that prefix or it would hit the console's
+// own routes; a bare local run has an empty base.
+export const BASE = (document.querySelector('meta[name="faxline-base"]')?.content || '').replace(/\/+$/, '');
+
 async function request(path, { method = 'GET', body, headers = {}, signal } = {}) {
   const init = { method, headers: { Accept: 'application/json', ...headers }, signal };
   if (body instanceof FormData) {
@@ -19,7 +24,7 @@ async function request(path, { method = 'GET', body, headers = {}, signal } = {}
   }
   let response;
   try {
-    response = await fetch(path, init);
+    response = await fetch(`${BASE}${path}`, init);
   } catch (error) {
     throw new ApiError(
       error?.name === 'AbortError' ? 'Request cancelled.' : 'Cannot reach the Telno Faxline server. Is it still running?',

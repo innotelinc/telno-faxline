@@ -1,6 +1,7 @@
 import {
   $,
   $$,
+  BASE,
   api,
   bindActions,
   closeTopOverlay,
@@ -91,7 +92,7 @@ function sidebarHtml() {
           ? `<span class="nav__badge ${item.badge === 'failed' ? 'nav__badge--danger' : ''}">${badgeValue}</span>`
           : '';
         const active = state.route === item.path;
-        return `<a class="nav__item" href="${item.path}" data-link${active ? ' aria-current="page"' : ''}>
+        return `<a class="nav__item" href="${BASE}${item.path}" data-link${active ? ' aria-current="page"' : ''}>
             ${icon(item.icon, 16)}<span>${esc(item.label)}</span>${badge}
           </a>`;
       })
@@ -113,11 +114,11 @@ function sidebarHtml() {
         <p class="plan-card__title">${esc(planTitle)}</p>
         <p class="plan-card__text">${esc(planText)}</p>
         <div class="meter" role="presentation"><div class="meter__fill" style="width:${provider?.mode === 'simulated' ? 34 : 82}%"></div></div>
-        <a class="section-link" href="/developer" data-link>Provider settings ${icon('arrowRight', 12)}</a>
+        <a class="section-link" href="${BASE}/developer" data-link>Provider settings ${icon('arrowRight', 12)}</a>
       </div>
       <div class="sidebar__links">
-        <a href="/developer" data-link>API</a><span aria-hidden="true">·</span>
-        <a href="/settings" data-link>Docs</a>
+        <a href="${BASE}/developer" data-link>API</a><span aria-hidden="true">·</span>
+        <a href="${BASE}/settings" data-link>Docs</a>
       </div>
       <div class="sidebar__status">
         <span class="status-dot ${provider?.mode === 'simulated' ? 'status-dot--warn' : ''}"></span>
@@ -133,7 +134,7 @@ function topbarHtml() {
   return `
     <header class="topbar">
       <button class="icon-btn hide-sm" data-action="toggle-nav" aria-label="Toggle sidebar" aria-expanded="false" aria-controls="sidebar">${icon('menu', 18)}</button>
-      <a class="brand" href="/overview" data-link aria-label="Telno Faxline home">
+      <a class="brand" href="${BASE}/overview" data-link aria-label="Telno Faxline home">
         <span class="brand__mark">${icon('printer', 16)}</span>
         <span class="brand__name">Telno Faxline</span>
       </a>
@@ -219,8 +220,9 @@ async function cycleTheme() {
 /* ------------------------------------------------------------------- router */
 
 export function navigate(path, { replace = false } = {}) {
-  const url = new URL(path, window.location.origin);
-  const next = url.pathname;
+  const url = new URL(`${BASE}${path}`, window.location.origin);
+  // Routes are matched without the mount prefix; the address bar keeps it.
+  const next = String(path).split('?')[0] || '/';
   const route = ROUTES[next] ? next : '/overview';
   if (replace) window.history.replaceState({}, '', url);
   else window.history.pushState({}, '', url);
@@ -231,7 +233,8 @@ export function navigate(path, { replace = false } = {}) {
 }
 
 function routeFromLocation() {
-  const path = window.location.pathname;
+  let path = window.location.pathname;
+  if (BASE && (path === BASE || path.startsWith(`${BASE}/`))) path = path.slice(BASE.length) || '/';
   return ROUTES[path] ? path : '/overview';
 }
 
@@ -370,7 +373,7 @@ const refreshStatsSoon = debounce(async (redraw = true) => {
 
 function connectStream() {
   if (!('EventSource' in window)) return;
-  const source = new EventSource('/api/stream');
+  const source = new EventSource(`${BASE}/api/stream`);
   source.addEventListener('fax.updated', (event) => {
     const data = safeParse(event.data);
     if (!data?.fax) return;
@@ -463,13 +466,13 @@ export async function openFax(id) {
       <div>
         <div class="row row--between" style="margin-bottom:8px">
           <p class="eyebrow">Pages</p>
-          <a class="section-link" href="/api/faxes/${encodeURIComponent(fax.id)}/pdf" download>Download PDF ${icon('download', 12)}</a>
+          <a class="section-link" href="${BASE}/api/faxes/${encodeURIComponent(fax.id)}/pdf" download>Download PDF ${icon('download', 12)}</a>
         </div>
         <div class="page-strip">
           ${(render.pages || [])
             .map(
               (page, index) => `<button class="page-thumb" type="button" data-page="${index}" aria-current="${index === 0}" aria-label="Preview page ${index + 1}">
-                <img src="/api/faxes/${encodeURIComponent(fax.id)}/page/${index}.svg" alt="" width="96" height="124" loading="lazy" />
+                <img src="${BASE}/api/faxes/${encodeURIComponent(fax.id)}/page/${index}.svg" alt="" width="96" height="124" loading="lazy" />
                 <span>${esc(page.label || `Page ${index + 1}`)}</span>
               </button>`,
             )
@@ -510,7 +513,7 @@ export async function openFax(id) {
       </div>`);
 
     const actions = [];
-    actions.push(`<a class="btn btn--secondary" href="/api/faxes/${encodeURIComponent(fax.id)}/pdf" download>${icon('download', 14)} PDF</a>`);
+    actions.push(`<a class="btn btn--secondary" href="${BASE}/api/faxes/${encodeURIComponent(fax.id)}/pdf" download>${icon('download', 14)} PDF</a>`);
     if (fax.direction === 'out' && !['delivered', 'cancelled'].includes(fax.status)) {
       actions.push(`<button class="btn btn--secondary" type="button" data-drawer-action="cancel">${icon('x', 14)} Cancel</button>`);
     }
@@ -931,11 +934,13 @@ async function boot() {
     const url = new URL(anchor.href, window.location.origin);
     if (url.origin !== window.location.origin) return;
     event.preventDefault();
-    if (url.pathname === state.route && !url.search) {
+    let path = url.pathname;
+    if (BASE && (path === BASE || path.startsWith(`${BASE}/`))) path = path.slice(BASE.length) || '/';
+    if (path === state.route && !url.search) {
       renderRoute();
       return;
     }
-    navigate(url.pathname + url.search);
+    navigate(path + url.search);
   });
 
   window.addEventListener('popstate', () => {

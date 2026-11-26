@@ -10,6 +10,12 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.join(ROOT, 'web');
 const PORT = Number(process.env.PORT) || 4321;
 const HOST = process.env.HOST || '127.0.0.1';
+// The path the console serves this workspace under. Empty means root, which is
+// how a local run still works; set to /faxline behind the Telno proxy.
+const BASE = (process.env.FAXLINE_BASE || '').replace(/\/+$/, '');
+// The console's proof that a request came through it and not off the LAN.
+// Empty disables the check, for a laptop run with nothing to protect.
+const PROXY_TOKEN = process.env.FAXLINE_TOKEN || '';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -61,6 +67,33 @@ function sendStatic(res, filePath, status = 200) {
   }
 }
 
+function sendHtml(res, status = 200) {
+  let html;
+  try {
+    html = fs.readFileSync(path.join(WEB_DIR, 'index.html'), 'utf8');
+  } catch {
+    return false;
+  }
+  if (BASE) {
+    // Every asset is absolute in the source page; under a prefix it has to be
+    // asked for at the prefixed path or the browser would fetch the console's
+    // own /js/main.js. The meta tag is how the client learns its base without
+    // an inline script (the CSP allows no inline script, deliberately).
+    html = html
+      .replace(/(href|src)="\//g, `$1="${BASE}/`)
+      .replace('</head>', `    <meta name="faxline-base" content="${BASE}" />\n  </head>`);
+  }
+  res.writeHead(status, {
+    ...SECURITY_HEADERS,
+    'Content-Type': MIME['.html'],
+    'Content-Length': Buffer.byteLength(html),
+    'Cache-Control': 'no-cache',
+  });
+  if (res.req?.method === 'HEAD') res.end();
+  else res.end(html);
+  return true;
+}
+
 const server = http.createServer(async (req, res) => {
   const started = Date.now();
   let url;
@@ -73,13 +106,36 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
+    // Nothing but the console may talk to this process: the token travels
+    // server-side from the proxy, never in a browser.
+    if (PROXY_TOKEN && req.headers['x-faxline-token'] !== PROXY_TOKEN) {
+      res.writeHead(403, { ...SECURITY_HEADERS, 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'This fax workspace is reached through the Telno console.' }));
+      return;
+    }
+
     if (url.pathname.startsWith('/api/')) {
       await handleApi(req, res, url);
       return;
     }
 
     let pathname = decodeURIComponent(url.pathname);
-    if (pathname === '/' || pathname === '') pathname = '/index.html';
+    if (BASE) {
+      if (pathname === BASE) {
+        res.writeHead(308, { Location: `${BASE}/` });
+        res.end();
+        return;
+      }
+      if (!pathname.startsWith(`${BASE}/`)) {
+        res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Not found');
+        return;
+      }
+      pathname = pathname.slice(BASE.length);
+    }
+    if (pathname === '/' || pathname === '') {
+      if (sendHtml(res)) return;
+    }
     const candidate = path.join(WEB_DIR, pathname);
     const normalized = path.resolve(candidate);
     if (!normalized.startsWith(path.resolve(WEB_DIR))) {
@@ -90,9 +146,8 @@ const server = http.createServer(async (req, res) => {
 
     if (fs.existsSync(normalized) && sendStatic(res, normalized)) return;
 
-    // Single-page app fallback for extension-less routes.
     if (!path.extname(pathname)) {
-      if (sendStatic(res, path.join(WEB_DIR, 'index.html'))) return;
+      if (sendHtml(res)) return;
     }
 
     res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });

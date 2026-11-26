@@ -24,6 +24,7 @@ import {
   simulateInbound,
 } from './engine.js';
 import { broadcast, clientCount } from './hub.js';
+import { faxNumbers } from './telno.js';
 import { deliverWebhook } from './webhooks.js';
 
 const MAX_JSON_BODY = 1_000_000;
@@ -142,11 +143,22 @@ function clampList(value, fallback = []) {
   return value.map((entry) => String(entry)).filter(Boolean);
 }
 
-function requireNumber(value) {
-  const number = store.numbers.get(String(value || ''));
+// Numbers come from Telno's registry, not from a table here, so resolving a
+// sender is a read against the console rather than a row lookup.
+async function requireNumber(value) {
+  const wanted = String(value || '');
+  const settings = store.settings.get();
+  const { numbers } = await faxNumbers(settings.defaultNumberId);
+  const number =
+    numbers.find((entry) => entry.id === wanted || entry.number === wanted) ||
+    numbers.find((entry) => entry.is_default);
   if (!number) throw new HttpError(422, 'Select a sending fax number.');
   if (!number.capabilities.includes('send')) throw new HttpError(422, 'That number cannot send faxes.');
   return number;
+}
+
+function managedInTelno() {
+  throw new HttpError(409, 'Numbers are managed in Telno. Add, edit or release them under Numbers in the console.');
 }
 
 function normalizeDocuments(documentIds) {
@@ -218,14 +230,14 @@ const routes = [
     engine: engineSummary(),
   })),
 
-  route('GET', '/api/bootstrap', () => {
+  route('GET', '/api/bootstrap', async () => {
     const settings = store.settings.get();
     const recent = store.faxes.list({ limit: 24 });
     const stats = store.stats(30);
     const unread = store.faxes.count({ direction: 'in', read: 0 });
     return {
       settings,
-      numbers: store.numbers.list(),
+      numbers: (await faxNumbers(settings.defaultNumberId)).numbers,
       contacts: store.contacts.list(),
       faxes: recent.items,
       faxTotal: recent.total,
@@ -268,7 +280,7 @@ const routes = [
   route('POST', '/api/faxes', async ({ req }) => {
     const body = await readJson(req);
     const settings = store.settings.get();
-    const from = requireNumber(body.fromNumberId || settings.defaultNumberId || store.numbers.default()?.id);
+    const from = await requireNumber(body.fromNumberId || settings.defaultNumberId);
     const to = normalizeFaxNumber(requireString(body.to, 'Recipient fax number', { max: 40 }));
     if (!isValidFaxNumber(to)) throw new HttpError(422, 'Enter a valid fax number (8–15 digits).');
     const subject = requireString(body.subject, 'Subject', { max: 120 });
@@ -459,7 +471,7 @@ const routes = [
     }
     const render = renderFor(
       {
-        from: body.from || store.numbers.default()?.number || '',
+        from: body.from || '',
         to: normalizeFaxNumber(body.to || ''),
         recipientName: body.recipientName || 'Unnamed recipient',
         subject: body.subject || '',
@@ -580,52 +592,23 @@ const routes = [
 
   /* -------------------------------------------------------------- numbers */
 
-  route('GET', '/api/numbers', () => ({ numbers: store.numbers.list() })),
-
-  route('POST', '/api/numbers', async ({ req }) => {
-    const body = await readJson(req);
-    const number = normalizeFaxNumber(requireString(body.number, 'Fax number', { max: 40 }));
-    if (!isValidFaxNumber(number)) throw new HttpError(422, 'Enter a valid fax number to provision.');
-    if (store.numbers.list().some((entry) => entry.number === number)) {
-      throw new HttpError(409, 'That number is already provisioned.');
-    }
-    const created = store.numbers.insert({
-      number,
-      label: requireString(body.label, 'Label', { max: 80, required: false }) || 'New number',
-      region: requireString(body.region, 'Region', { max: 20, required: false }) || 'US',
-      country: (requireString(body.region, 'Region', { max: 20, required: false }) || 'US').slice(0, 2),
-      capabilities: clampList(body.capabilities).length ? clampList(body.capabilities) : ['send', 'receive'],
-      monthly_cents: Number(body.monthly_cents) || 495,
-    });
-    store.events.log({ type: 'number.provisioned', message: `Provisioned ${created.number}.` });
-    broadcast('numbers.stale', {});
-    return { number: created };
-  }, { status: 201 }),
-
-  route('PATCH', '/api/numbers/:id', async ({ params, req }) => {
-    const body = await readJson(req);
-    const patch = {};
-    if (body.label !== undefined) patch.label = String(body.label || '').slice(0, 80);
-    if (body.region !== undefined) patch.region = String(body.region || '').slice(0, 20);
-    if (body.status !== undefined) patch.status = body.status === 'paused' ? 'paused' : 'active';
-    if (body.capabilities !== undefined) patch.capabilities = clampList(body.capabilities);
-    if (body.monthly_cents !== undefined) patch.monthly_cents = Number(body.monthly_cents) || 0;
-    if (body.is_default !== undefined) patch.is_default = !!body.is_default;
-    const updated = store.numbers.update(params.id, patch);
-    if (!updated) throw new HttpError(404, 'Number not found.');
-    broadcast('numbers.stale', {});
-    return { number: updated };
+  // The registry owns numbers. This workspace reads them from Telno through the
+  // console's proxy and refuses to create, edit or release one: a second
+  // inventory is exactly how the two products came to disagree.
+  route('GET', '/api/numbers', async () => {
+    const settings = store.settings.get();
+    const { numbers, reachable, error } = await faxNumbers(settings.defaultNumberId);
+    return {
+      numbers,
+      source: 'telno',
+      reachable,
+      error: reachable ? '' : error || 'Telno is not answering.',
+    };
   }),
 
-  route('DELETE', '/api/numbers/:id', ({ params }) => {
-    const number = store.numbers.get(params.id);
-    if (!number) throw new HttpError(404, 'Number not found.');
-    if (number.is_default) throw new HttpError(422, 'Choose a different default number before releasing this one.');
-    store.numbers.remove(params.id);
-    store.events.log({ type: 'number.released', message: `Released ${number.number}.` });
-    broadcast('numbers.stale', {});
-    return { deleted: true };
-  }),
+  route('POST', '/api/numbers', () => managedInTelno()),
+  route('PATCH', '/api/numbers/:id', () => managedInTelno()),
+  route('DELETE', '/api/numbers/:id', () => managedInTelno()),
 
   /* --------------------------------------------------------------- events */
 
@@ -828,7 +811,7 @@ const routes = [
   route('POST', '/api/v1/faxes', async ({ req }) => {
     const body = await readJson(req);
     const settings = store.settings.get();
-    const from = requireNumber(body.fromNumberId || body.from || settings.defaultNumberId);
+    const from = await requireNumber(body.fromNumberId || body.from || settings.defaultNumberId);
     const to = normalizeFaxNumber(requireString(body.to, 'Recipient fax number', { max: 40 }));
     if (!isValidFaxNumber(to)) throw new HttpError(422, 'Enter a valid fax number.');
     const subject = requireString(body.subject, 'Subject', { max: 120 });
@@ -857,7 +840,9 @@ const routes = [
     return { data: publicFax(store.faxes.get(fax.id)) };
   }, { apiKey: true, status: 201 }),
 
-  route('GET', '/api/v1/numbers', () => ({ data: store.numbers.list() }), { apiKey: true }),
+  route('GET', '/api/v1/numbers', async () => ({
+    data: (await faxNumbers(store.settings.get().defaultNumberId)).numbers,
+  }), { apiKey: true }),
 ];
 
 const sha256Hmac = (secret, body) => crypto.createHmac('sha256', secret).update(body).digest('hex');

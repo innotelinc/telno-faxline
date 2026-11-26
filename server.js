@@ -115,7 +115,10 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-if (!store.isSeeded()) {
+// The 30-day demo workspace exists so a fresh clone has something to look at.
+// A deployment facing real numbers must not open with 49 invented faxes in its
+// audit trail, so seeding is opt-out and the service unit sets FAXLINE_SEED_DEMO=0.
+if (!store.isSeeded() && process.env.FAXLINE_SEED_DEMO !== '0') {
   console.log('[faxline] seeding demo workspace…');
   store.resetDemo();
 }

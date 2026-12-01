@@ -77,6 +77,82 @@ async function documentsFor(fax) {
   return collected;
 }
 
+/**
+ * Follow a fax a live provider has already submitted.
+ *
+ * The switch reports a transmission on its own events, so the result arrives by
+ * asking, not by a webhook: the console's row is the record of what the call did.
+ * `POLL_INTERVAL_MS` is slow on purpose — a page of G.711 fax takes tens of
+ * seconds, and a tight loop would only ask the same question more often.
+ */
+const POLL_INTERVAL_MS = 3000;
+const POLL_ATTEMPTS = 200; // ten minutes: a long document is legitimate
+
+async function pollUntilSettled(faxId) {
+  for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+    const fax = store.faxes.get(faxId);
+    if (!fax || !['queued', 'sending'].includes(fax.status)) return;
+    const provider = getProvider();
+    if (typeof provider.poll !== 'function') return;
+    let state;
+    try {
+      state = await provider.poll(fax);
+    } catch {
+      continue; // a console restart mid-transmission is not a failed fax
+    }
+    if (!state || !state.status || ['pending', 'queued', 'sending'].includes(state.status)) continue;
+
+    const pages = state.pages || fax.pages;
+    if (state.status === 'delivered') {
+      const updated = setStatus(fax, 'delivered', {
+        completed_at: nowIso(),
+        pages,
+        cost_cents: 0,
+        error_code: null,
+        error_message: null,
+        timeline: appendTimeline(fax, 'delivered', 'Delivered', `The switch transmitted ${pages} page(s)`),
+      });
+      store.events.log({
+        type: 'fax.delivered',
+        faxId,
+        message: `${fax.subject || 'Fax'} delivered to ${fax.to_number} by the switch.`,
+      });
+      broadcast('fax.delivered', { fax: updated });
+      void deliverWebhook('fax.delivered', updated);
+      return;
+    }
+    if (state.status === 'failed') {
+      const message = state.error || 'The switch reported the transmission as failed.';
+      const updated = setStatus(fax, 'failed', {
+        completed_at: nowIso(),
+        error_code: 'SWITCH_FAILED',
+        error_message: message,
+        cost_cents: 0,
+        timeline: appendTimeline(fax, 'failed', 'Failed', message),
+      });
+      store.events.log({ type: 'fax.failed', level: 'error', faxId, message });
+      broadcast('fax.failed', { fax: updated });
+      void deliverWebhook('fax.failed', updated);
+      return;
+    }
+  }
+
+  const fax = store.faxes.get(faxId);
+  if (!fax || !['queued', 'sending'].includes(fax.status)) return;
+  const message = 'The switch never reported a result for this transmission.';
+  const updated = setStatus(fax, 'failed', {
+    completed_at: nowIso(),
+    error_code: 'NO_CONFIRMATION',
+    error_message: message,
+    cost_cents: 0,
+    timeline: appendTimeline(fax, 'failed', 'Failed', message),
+  });
+  store.events.log({ type: 'fax.failed', level: 'error', faxId, message });
+  broadcast('fax.failed', { fax: updated });
+  void deliverWebhook('fax.failed', updated);
+}
+
 function settleSimulated(faxId) {
   const fax = store.faxes.get(faxId);
   if (!fax || fax.status !== 'sending') return;
@@ -146,6 +222,21 @@ export async function dispatch(faxId) {
   later(faxId, 450, async () => {
     const current = store.faxes.get(faxId);
     if (!current || current.status !== 'queued') return;
+
+    // Already submitted, e.g. a restart between hand-off and result: follow the
+    // earlier submission instead of dialling the number a second time.
+    if (
+      current.provider_ref &&
+      current.provider === provider.id &&
+      typeof provider.poll === 'function'
+    ) {
+      setStatus(current, 'sending', {
+        timeline: appendTimeline(current, 'sending', 'Resumed', `Following ${current.provider_ref}`),
+      });
+      void pollUntilSettled(faxId);
+      return;
+    }
+
     const sending = setStatus(current, 'sending', {
       timeline: appendTimeline(current, 'sending', 'Transmitting', `Dialing ${current.to_number}`),
     });
@@ -168,6 +259,7 @@ export async function dispatch(faxId) {
           faxId,
           message: `${latest.subject || 'Fax'} submitted to ${provider.name} (${result.providerRef ?? 'no ref'}).`,
         });
+        if (typeof provider.poll === 'function') void pollUntilSettled(faxId);
       }
     } catch (error) {
       const latest = store.faxes.get(faxId);

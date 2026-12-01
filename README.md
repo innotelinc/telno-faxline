@@ -89,12 +89,21 @@ environment:
 | `FAX_PROVIDER` | Mode | Required env | Notes |
 | --- | --- | --- | --- |
 | `simulator` (default) | simulated | — | Renders locally, advances status on timers, ~6% synthetic failures, honours "fail next" |
+| `telno` | live | `TELNO_URL`, `FAXLINE_TOKEN` | Hands the document to the Telno console, which transmits it with `res_fax` over the SIP trunk and reports the result; the workspace polls that row instead of simulating an outcome. No carrier, no per-page fee |
 | `telnyx` | live | `TELNYX_API_KEY`, `TELNYX_CONNECTION_ID` | POSTs the rendered PDF to Telnyx Programmable Fax v2; status arrives by webhook |
 | `webhook` | live | `FAX_SEND_URL` (+ optional `FAX_SEND_TOKEN`, `FAX_CANCEL_URL`) | POSTs a JSON envelope with the base64 document to your own gateway |
 
 Also used when live: `FAX_FROM_NUMBER` (override sender), `PUBLIC_BASE_URL`
 (callback URL handed to providers), `FAX_WEBHOOK_SECRET` (verifies inbound
 provider callbacks; falls back to the workspace webhook secret).
+
+The `telno` adapter is the one this workspace is meant to run with beside the
+console: it `POST`s to `${TELNO_URL}/api/faxline/outbound` with
+`x-faxline-token: $FAXLINE_TOKEN`, and follows `${TELNO_URL}/api/faxline/
+outbound/:id` until the switch says `delivered` or `failed` (or ten minutes pass
+with no answer, which is settled as a failure rather than left `sending`).
+Because the console is the system of record for the call, there is no provider
+webhook for it and its numbers come from the same console.
 
 If a live provider is requested but not configured, Telno Faxline falls back to
 the simulator and says so on the Developer page — no silent failures, no

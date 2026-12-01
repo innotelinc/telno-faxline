@@ -130,7 +130,79 @@ const webhook = {
   },
 };
 
-const REGISTRY = { simulator, telnyx, webhook };
+/**
+ * The switch, through the console.
+ *
+ * Telno owns the wire: it stages the document and dials it with res_fax over the
+ * SIP trunk voice already uses, so a fax sent here and one sent from the console
+ * take the same path and appear in both histories. There is no carrier and no
+ * per-page charge, which is the whole reason the console exists.
+ *
+ * `poll` is how a result comes back: the switch reports the transmission on its
+ * own AMI events, so the workspace asks the console which way its row went
+ * rather than waiting for a webhook that would be a second opinion about the
+ * same call.
+ */
+const telnoBase = () => (env('TELNO_URL') || 'http://127.0.0.1:8080').replace(/\/+$/, '');
+
+const telno = {
+  id: 'telno',
+  name: 'Telno switch (res_fax)',
+  mode: 'live',
+  docsUrl: '',
+  requiredEnv: ['TELNO_URL', 'FAXLINE_TOKEN'],
+  isConfigured: () => Boolean(env('TELNO_URL') && env('FAXLINE_TOKEN')),
+  describe: () =>
+    'Live: hands the document to the Telno switch, which transmits it with res_fax over the SIP trunk — no carrier, no per-page fee — and reports the result back here.',
+  async send({ fax, files }) {
+    const document = files[0];
+    const response = await fetch(`${telnoBase()}/api/faxline/outbound`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-faxline-token': env('FAXLINE_TOKEN'),
+      },
+      body: JSON.stringify({
+        from: digits(fax.from_number),
+        to: digits(fax.to_number),
+        subject: fax.subject,
+        body: fax.note,
+        pages: fax.pages,
+        document: document
+          ? { name: document.name, mime: document.mime, base64: document.buffer.toString('base64') }
+          : null,
+      }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const detail = payload?.error?.message || payload?.error || `the console answered ${response.status}`;
+      throw new Error(String(detail));
+    }
+    const id = payload?.fax?.id;
+    if (!id) throw new Error('the console accepted the fax but returned no id to follow.');
+    return { providerRef: id, accepted: payload?.fax?.status !== 'failed', transport: 'telno' };
+  },
+  /** The console's own row for this transmission: queued, sending, delivered, failed. */
+  async poll(fax) {
+    if (!fax.provider_ref) return { status: 'pending' };
+    const response = await fetch(
+      `${telnoBase()}/api/faxline/outbound/${encodeURIComponent(fax.provider_ref)}`,
+      { headers: { 'x-faxline-token': env('FAXLINE_TOKEN') } },
+    );
+    if (!response.ok) return { status: 'pending' };
+    const payload = await response.json().catch(() => ({}));
+    const state = payload?.fax || {};
+    return { status: state.status || 'pending', error: state.error || '', pages: state.pages || null };
+  },
+  async cancel() {
+    // Once res_fax has the channel, hanging it up from here would be a second
+    // control path for the same call. The workspace row is cancelled; the
+    // console's history keeps what the switch actually did.
+    return false;
+  },
+};
+
+const REGISTRY = { simulator, telno, telnyx, webhook };
 
 export function getProvider() {
   const requested = (env('FAX_PROVIDER') || 'simulator').toLowerCase();

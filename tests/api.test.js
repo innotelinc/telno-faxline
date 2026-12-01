@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,6 +24,18 @@ let port = 0;
 let child = null;
 let seeded = null;
 let createdFaxId = null;
+let telno = null;
+let telnoPort = 0;
+
+// The console owns the number inventory, so the suite needs a console. These are
+// the four lines the workspace reads: the same shape `/api/faxline/numbers`
+// returns, which is also what makes `POST /api/faxes` have a line to send from.
+const TELNO_NUMBERS = [
+  { id: 'num_test_1', e164: '+14132642700', label: 'Main line', region: 'Springfield', country: 'US', status: 'active', faxMode: 'auto', monthlyCostCents: 0 },
+  { id: 'num_test_2', e164: '+12125550142', label: 'Hudson & Vale', region: 'New York', country: 'US', status: 'active', faxMode: 'fax', monthlyCostCents: 0 },
+  { id: 'num_test_3', e164: '+442079460111', label: 'London desk', region: 'London', country: 'GB', status: 'active', faxMode: 'fax', monthlyCostCents: 0 },
+  { id: 'num_test_4', e164: '+4930901820', label: 'Berlin desk', region: 'Berlin', country: 'DE', status: 'active', faxMode: 'fax', monthlyCostCents: 0 },
+];
 
 const base = () => `http://127.0.0.1:${port}`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -105,6 +118,20 @@ async function waitForFax(id, predicate, timeoutMs = 12_000) {
 }
 
 before(async () => {
+  // A stand-in console: the workspace asks it for numbers on every composer
+  // read, and a suite with no console is a suite testing an empty workspace.
+  telnoPort = await freePort();
+  telno = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/api/faxline/numbers') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ numbers: TELNO_NUMBERS, generatedAt: new Date().toISOString() }));
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: { message: 'not found' } }));
+  });
+  await new Promise((resolve) => telno.listen(telnoPort, '127.0.0.1', resolve));
+
   port = await freePort();
   child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(ROOT, 'server.js')], {
     cwd: workDir,
@@ -113,6 +140,7 @@ before(async () => {
       PORT: String(port),
       HOST: '127.0.0.1',
       FAX_PROVIDER: 'simulator',
+      TELNO_URL: `http://127.0.0.1:${telnoPort}`,
       FAX_WEBHOOK_SECRET: '',
       PUBLIC_BASE_URL: '',
     },
@@ -131,6 +159,7 @@ after(async () => {
       sleep(3000),
     ]);
   }
+  if (telno) await new Promise((resolve) => telno.close(resolve));
   try {
     fs.rmSync(workDir, { recursive: true, force: true });
   } catch {
@@ -360,29 +389,34 @@ test('manages contacts', async () => {
   assert.equal(gone.status, 404);
 });
 
-test('provisions numbers and protects the default line', async () => {
-  const created = await request('POST', '/api/numbers', {
-    json: { number: '+1 (503) 555-0199', label: 'E2E line', region: 'US-OR' },
+test('the number inventory is read from Telno, never kept here', async () => {
+  const listed = await request('GET', '/api/numbers');
+  assert.equal(listed.status, 200);
+  assert.equal(listed.body.source, 'telno');
+  assert.equal(listed.body.reachable, true);
+  assert.equal(listed.body.numbers.length, TELNO_NUMBERS.length);
+  assert.deepEqual(listed.body.numbers[0].capabilities, ['send', 'receive']);
+  assert.equal(listed.body.numbers.filter((number) => number.is_default).length, 1);
+
+  // A second inventory is exactly how the two products came to disagree, so the
+  // workspace refuses to create, edit or release one.
+  const created = await request('POST', '/api/numbers', { json: { number: '+1 (503) 555-0199', label: 'E2E line' } });
+  assert.equal(created.status, 409);
+  assert.match(created.body.error, /managed in Telno/i);
+
+  const patched = await request('PATCH', `/api/numbers/${TELNO_NUMBERS[0].id}`, { json: { label: 'E2E line renamed' } });
+  assert.equal(patched.status, 409);
+
+  const released = await request('DELETE', `/api/numbers/${TELNO_NUMBERS[0].id}`);
+  assert.equal(released.status, 409);
+});
+
+test('a fax cannot quietly be sent from a line that does not exist', async () => {
+  const stale = await request('POST', '/api/faxes', {
+    json: { to: '+1 (212) 555-0110', subject: 'Stale sender', fromNumberId: 'num_test_gone' },
   });
-  assert.equal(created.status, 201);
-  const id = created.body.number.id;
-  assert.deepEqual(created.body.number.capabilities, ['send', 'receive']);
-
-  const duplicate = await request('POST', '/api/numbers', { json: { number: '+1 (503) 555-0199' } });
-  assert.equal(duplicate.status, 409);
-
-  const patched = await request('PATCH', `/api/numbers/${id}`, { json: { label: 'E2E line renamed' } });
-  assert.equal(patched.status, 200);
-  assert.equal(patched.body.number.label, 'E2E line renamed');
-
-  const defaultId = seeded.settings.defaultNumberId || seeded.numbers.find((n) => n.is_default).id;
-  const refused = await request('DELETE', `/api/numbers/${defaultId}`);
-  assert.equal(refused.status, 422);
-  assert.match(refused.body.error, /default number/);
-
-  const released = await request('DELETE', `/api/numbers/${id}`);
-  assert.equal(released.status, 200);
-  assert.equal(released.body.deleted, true);
+  assert.equal(stale.status, 422);
+  assert.match(stale.body.error, /not in the Telno inventory/i);
 });
 
 test('issues API keys with scopes and enforces them on /api/v1', async () => {

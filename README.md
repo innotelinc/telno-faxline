@@ -103,7 +103,9 @@ console: it `POST`s to `${TELNO_URL}/api/faxline/outbound` with
 outbound/:id` until the switch says `delivered` or `failed` (or ten minutes pass
 with no answer, which is settled as a failure rather than left `sending`).
 Because the console is the system of record for the call, there is no provider
-webhook for it and its numbers come from the same console.
+webhook for it and its numbers come from the same console — the workspace only
+reads them, and a fax that names a line the console no longer lists is refused
+rather than quietly sent from a different one.
 
 If a live provider is requested but not configured, Telno Faxline falls back to
 the simulator and says so on the Developer page — no silent failures, no

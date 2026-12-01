@@ -149,10 +149,18 @@ async function requireNumber(value) {
   const wanted = String(value || '');
   const settings = store.settings.get();
   const { numbers } = await faxNumbers(settings.defaultNumberId);
-  const number =
-    numbers.find((entry) => entry.id === wanted || entry.number === wanted) ||
-    numbers.find((entry) => entry.is_default);
-  if (!number) throw new HttpError(422, 'Select a sending fax number.');
+  // A named line that does not exist is a refusal, not a reason to quietly send
+  // from a different one: the console owns the inventory, so a stale id here
+  // means the caller is out of date and must be told.
+  const number = wanted
+    ? numbers.find((entry) => entry.id === wanted || entry.number === wanted)
+    : numbers.find((entry) => entry.is_default) || numbers[0];
+  if (!number) {
+    throw new HttpError(
+      422,
+      wanted ? 'That sending fax number is not in the Telno inventory any more.' : 'Select a sending fax number.',
+    );
+  }
   if (!number.capabilities.includes('send')) throw new HttpError(422, 'That number cannot send faxes.');
   return number;
 }
@@ -280,7 +288,10 @@ const routes = [
   route('POST', '/api/faxes', async ({ req }) => {
     const body = await readJson(req);
     const settings = store.settings.get();
-    const from = await requireNumber(body.fromNumberId || settings.defaultNumberId);
+    // Only an explicitly chosen line is looked up: a default saved before the
+    // inventory moved to Telno can name a number that no longer exists, and that
+    // stale setting must not block a send that did not ask for it.
+    const from = await requireNumber(body.fromNumberId || '');
     const to = normalizeFaxNumber(requireString(body.to, 'Recipient fax number', { max: 40 }));
     if (!isValidFaxNumber(to)) throw new HttpError(422, 'Enter a valid fax number (8–15 digits).');
     const subject = requireString(body.subject, 'Subject', { max: 120 });
@@ -811,7 +822,7 @@ const routes = [
   route('POST', '/api/v1/faxes', async ({ req }) => {
     const body = await readJson(req);
     const settings = store.settings.get();
-    const from = await requireNumber(body.fromNumberId || body.from || settings.defaultNumberId);
+    const from = await requireNumber(body.fromNumberId || body.from || '');
     const to = normalizeFaxNumber(requireString(body.to, 'Recipient fax number', { max: 40 }));
     if (!isValidFaxNumber(to)) throw new HttpError(422, 'Enter a valid fax number.');
     const subject = requireString(body.subject, 'Subject', { max: 120 });

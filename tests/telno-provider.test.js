@@ -203,6 +203,7 @@ test('an outbound fax is handed to the console and settles from its answer', asy
 
   assert.ok(submission, 'the workspace never called the console');
   assert.equal(submission.token, TOKEN, 'the console only accepts its own proxy token');
+  assert.ok(submission.body.ref, 'the console needs the workspace id to recognise a retry');
   assert.equal(submission.body.to, '14155550123');
   assert.equal(submission.body.subject, 'Bridge check');
   assert.equal(submission.body.body, 'One page, handed to the switch.');

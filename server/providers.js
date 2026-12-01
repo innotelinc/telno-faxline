@@ -163,6 +163,9 @@ const telno = {
         'x-faxline-token': env('FAXLINE_TOKEN'),
       },
       body: JSON.stringify({
+        // The workspace's own id, stable across a restart: the console treats a
+        // second POST carrying it as the same fax and does not dial again.
+        ref: fax.id,
         from: digits(fax.from_number),
         to: digits(fax.to_number),
         subject: fax.subject,

@@ -114,11 +114,13 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (url.pathname.startsWith('/api/')) {
-      await handleApi(req, res, url);
-      return;
-    }
-
+    // The mount prefix is not part of anything the workspace routes on. The
+    // console forwards `/faxline/...` untouched, so `css/app.css` has to be
+    // looked up without it and `/faxline/api/bootstrap` has to reach the api
+    // router as `/api/bootstrap`. The prefix used to be stripped after the api
+    // check instead, which sent every api call to the static handler: it fell
+    // through to the page, so the client got HTML where it expected JSON and
+    // died reading `data.settings` — "Telno Faxline cannot start".
     let pathname = decodeURIComponent(url.pathname);
     if (BASE) {
       if (pathname === BASE) {
@@ -131,8 +133,15 @@ const server = http.createServer(async (req, res) => {
         res.end('Not found');
         return;
       }
-      pathname = pathname.slice(BASE.length);
+      pathname = pathname.slice(BASE.length) || '/';
     }
+
+    if (pathname.startsWith('/api/')) {
+      url.pathname = pathname;
+      await handleApi(req, res, url);
+      return;
+    }
+
     if (pathname === '/' || pathname === '') {
       if (sendHtml(res)) return;
     }

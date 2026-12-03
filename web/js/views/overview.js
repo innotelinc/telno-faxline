@@ -26,6 +26,7 @@ function recentRows(faxes, ctx) {
             <div class="cell-main__text">
               <span class="cell-title">${esc(fax.subject || 'Untitled fax')}</span>
               <span class="cell-sub">${esc(inbound ? fax.recipient_name : fax.recipient_name)}</span>
+              ${!inbound && fax.status === 'failed' ? `<button class="section-link" type="button" data-resend="${esc(fax.id)}">Resend to another number ${icon('arrowRight', 11)}</button>` : ''}
             </div>
           </div>
         </td>
@@ -283,6 +284,15 @@ export async function render(ctx) {
         event.preventDefault();
         const to = root.querySelector('#quick-to').value.trim();
         ctx.navigate(to ? `/send?to=${encodeURIComponent(to)}` : '/send');
+      });
+
+      root.querySelectorAll('[data-resend]').forEach((button) => {
+        // A failed fax is worth another attempt, often on a corrected number:
+        // the composer opens with this fax's cover and pages already in it.
+        button.addEventListener('click', (event) => {
+          event.stopPropagation();
+          ctx.navigate(`/send?resend=${encodeURIComponent(button.dataset.resend)}`);
+        });
       });
 
       root.querySelectorAll('[data-fax]').forEach((row) => {

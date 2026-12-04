@@ -14,6 +14,7 @@ import {
 import { store } from './store.js';
 import { buildFaxRender, pageToSvg, renderFaxPdf, textDocumentPages } from './render.js';
 import { documentText } from './docs.js';
+import { imagePdf } from './images.js';
 import { providerStatus, estimateCost } from './providers.js';
 import {
   cancelFax,
@@ -584,6 +585,17 @@ const routes = [
         accepted.push(store.files.save(pdf, { name: part.filename, mime: 'application/pdf', pages: pages.length }));
         if (accepted.length >= 10) break;
         continue;
+      }
+      if (isImage) {
+        // A picture becomes one fax page, so the console can join it with the
+        // cover page the way it joins any other PDF attachment. An image it
+        // cannot read stays an image, which is what happened before.
+        const pdf = imagePdf(part.content, mime, part.filename);
+        if (pdf) {
+          accepted.push(store.files.save(pdf, { name: part.filename, mime: 'application/pdf', pages: 1 }));
+          if (accepted.length >= 10) break;
+          continue;
+        }
       }
       const pages = isPdf ? countPdfPages(part.content) : 1;
       const saved = store.files.save(part.content, { name: part.filename, mime, pages });

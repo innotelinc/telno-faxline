@@ -14,6 +14,11 @@ export class ApiError extends Error {
 // own routes; a bare local run has an empty base.
 export const BASE = (document.querySelector('meta[name="faxline-base"]')?.content || '').replace(/\/+$/, '');
 
+// Where the console that embeds this workspace lives. The proxy names its own
+// root in a meta tag, and the topbar only offers a way back when it does — a
+// workspace opened directly has no console to return to.
+export const RETURN_TO = document.querySelector('meta[name="faxline-return"]')?.content || '';
+
 async function request(path, { method = 'GET', body, headers = {}, signal } = {}) {
   const init = { method, headers: { Accept: 'application/json', ...headers }, signal };
   if (body instanceof FormData) {
@@ -247,6 +252,7 @@ const ICONS = {
   chevronDown: '<path d="m5 9 7 7 7-7"/>',
   chevronLeft: '<path d="m15 5-7 7 7 7"/>',
   arrowRight: '<path d="M4 12h16"/><path d="m14 6 6 6-6 6"/>',
+  arrowLeft: '<path d="M20 12H4"/><path d="m10 6-6 6 6 6"/>',
   arrowUpRight: '<path d="M7 17 17 7"/><path d="M8 7h9v9"/>',
   arrowDownLeft: '<path d="M17 7 7 17"/><path d="M16 17H7V8"/>',
   external: '<path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v5a1.5 1.5 0 0 1-1.5 1.5H5.5A1.5 1.5 0 0 1 4 19V7.5A1.5 1.5 0 0 1 5.5 6H10"/>',

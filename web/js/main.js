@@ -14,6 +14,7 @@ import {
   on,
   openDrawer,
   openModal,
+  RETURN_TO,
   statusMeta,
   statusPill,
   toast,
@@ -138,6 +139,9 @@ function topbarHtml() {
         <span class="brand__mark">${icon('printer', 16)}</span>
         <span class="brand__name">Telno Faxline</span>
       </a>
+      ${RETURN_TO
+        ? `<a class="back-link" href="${esc(RETURN_TO)}" title="Return to the Telno console">${icon('arrowLeft', 13)}<span>Back to Telno</span></a>`
+        : ''}
       <button class="ws-switch" data-action="open-palette" title="Switch workspace or search">
         <span class="ws-switch__dot"></span>
         <span class="ws-switch__text truncate">${esc(settings.workspaceName || 'Workspace')}</span>
@@ -481,8 +485,12 @@ export async function openFax(id) {
           <a class="section-link" href="${BASE}/api/faxes/${encodeURIComponent(fax.id)}/pdf" download>Download PDF ${icon('download', 12)}</a>
         </div>
         ${receivedPdf
-          ? `<iframe class="fax-page-viewer" title="Received fax pages" src="${BASE}/api/faxes/${encodeURIComponent(fax.id)}/pdf?inline=1" style="width:100%;height:540px;border:1px solid var(--border);border-radius:12px;background:#fff"></iframe>
-             <p class="faint" style="font-size:var(--fs-1);margin-top:6px">The PDF is the page the switch received.</p>`
+          ? `<div class="fax-preview">
+              <div class="fax-page-rail" role="group" aria-label="Received pages">
+                ${Array.from({ length: Math.max(1, Number(fax.pages) || 1) }, (_, index) => `<button class="fax-page-chip" type="button" data-received-page="${index + 1}" aria-current="${index === 0}" aria-label="Show page ${index + 1}">${index + 1}</button>`).join('')}
+              </div>
+              <iframe class="fax-page-viewer" title="Received fax pages" src="${BASE}/api/faxes/${encodeURIComponent(fax.id)}/pdf?inline=1#page=1&zoom=page-fit&navpanes=0"></iframe>
+            </div>`
           : `<div class="page-strip">
           ${(render.pages || [])
             .map(
@@ -542,11 +550,37 @@ export async function openFax(id) {
     actions.push(`<button class="btn btn--ghost" type="button" data-drawer-action="delete" style="margin-left:auto;color:var(--danger)">${icon('trash', 14)}</button>`);
     handle.setFoot(actions.join(''));
 
+    // A received fax arrives as one PDF, so its page rail moves the viewer to
+    // the page instead of swapping an image. `zoom=page-fit` keeps the whole
+    // page in the frame, which is what stops the viewer from scrolling.
+    const viewer = handle.body.querySelector('.fax-page-viewer');
+    const receivedPages = $$('.fax-page-chip', handle.body);
+    receivedPages.forEach((chip) => {
+      chip.addEventListener('click', () => {
+        receivedPages.forEach((item) => item.setAttribute('aria-current', String(item === chip)));
+        if (!viewer) return;
+        viewer.src = `${BASE}/api/faxes/${encodeURIComponent(fax.id)}/pdf?inline=1#page=${chip.dataset.receivedPage}&zoom=page-fit&navpanes=0`;
+      });
+    });
+
+    // Rendered pages (everything this workspace draws itself) are SVGs, so the
+    // enlarged page is an image rather than the PDF a transmission needs.
     const pageButtons = $$('.page-thumb', handle.body);
     pageButtons.forEach((button) => {
       button.addEventListener('click', () => {
         pageButtons.forEach((item) => item.setAttribute('aria-current', String(item === button)));
-        handle.body.querySelector('.fax-preview-large')?.remove();
+        const src = `${BASE}/api/faxes/${encodeURIComponent(fax.id)}/page/${button.dataset.page}.svg`;
+        const large = handle.body.querySelector('.fax-preview-large');
+        if (large) {
+          large.querySelector('img').src = src;
+        } else {
+          handle.body
+            .querySelector('.page-strip')
+            ?.insertAdjacentHTML(
+              'afterend',
+              `<div class="fax-preview-large"><img src="${src}" alt="Fax page preview" loading="lazy" /></div>`,
+            );
+        }
       });
     });
 

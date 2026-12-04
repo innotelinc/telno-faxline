@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'telno-faxline-test-'));
@@ -366,6 +367,90 @@ test('uploads a document and attaches it to a fax', async () => {
   });
   assert.equal(missingDoc.status, 422);
   assert.match(missingDoc.body.error, /no longer exists/);
+});
+
+/** A real 4×4 PNG: the writer has to undo the filters, not just copy bytes. */
+function pngBytes(width = 4, height = 4) {
+  const crc32 = (buffer) => {
+    let crc = 0xffffffff;
+    for (const byte of buffer) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+    return (~crc) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // truecolour
+  const rows = [];
+  for (let row = 0; row < height; row += 1) {
+    const line = Buffer.alloc(1 + width * 3);
+    for (let x = 0; x < width; x += 1) {
+      line[1 + x * 3] = 200;
+      line[2 + x * 3] = 30;
+      line[3 + x * 3] = 40;
+    }
+    rows.push(line);
+  }
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(Buffer.concat(rows))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/** SOI, a start-of-frame naming the size, and EOI. */
+function jpegBytes(width = 8, height = 16) {
+  const sof = Buffer.from([
+    0xff, 0xc0, 0x00, 0x11, 0x08,
+    (height >> 8) & 0xff, height & 0xff,
+    (width >> 8) & 0xff, width & 0xff,
+    0x03, 0x01, 0x11, 0x00, 0x02, 0x11, 0x00, 0x03, 0x11, 0x00,
+  ]);
+  return Buffer.concat([Buffer.from([0xff, 0xd8]), sof, Buffer.from([0xff, 0xd9])]);
+}
+
+test('an image uploads as a fax page the console can merge', async () => {
+  const form = new FormData();
+  form.append('files', new Blob([pngBytes()], { type: 'image/png' }), 'damage-photo.png');
+  const upload = await request('POST', '/api/uploads', { form });
+  assert.equal(upload.status, 200);
+  const doc = upload.body.documents[0];
+  assert.equal(doc.name, 'damage-photo.png', 'the sender still sees the name they chose');
+  assert.equal(doc.mime, 'application/pdf', 'the picture is a page, so the cover page still merges');
+  assert.equal(doc.pages, 1);
+  const stored = await bytes(`/api/files/${doc.id}`);
+  assert.equal(stored.buffer.subarray(0, 4).toString('latin1'), '%PDF');
+  assert.match(stored.buffer.toString('latin1'), /\/Subtype \/Image \/Width 4 \/Height 4/);
+
+  const jpegForm = new FormData();
+  jpegForm.append('files', new Blob([jpegBytes()], { type: 'image/jpeg' }), 'scan.jpg');
+  const jpegUpload = await request('POST', '/api/uploads', { form: jpegForm });
+  assert.equal(jpegUpload.status, 200);
+  const jpegDoc = jpegUpload.body.documents[0];
+  assert.equal(jpegDoc.mime, 'application/pdf');
+  const jpegPdf = await bytes(`/api/files/${jpegDoc.id}`);
+  assert.match(jpegPdf.buffer.toString('latin1'), /\/Filter \/DCTDecode/);
+});
+
+test('the console is offered as the way back when the proxy names it', async () => {
+  const embedded = await request('GET', '/', { headers: { 'x-faxline-return': '/' } });
+  assert.equal(embedded.status, 200);
+  assert.match(embedded.text, /name="faxline-return" content="\/"/);
+
+  const direct = await request('GET', '/');
+  assert.doesNotMatch(direct.text, /faxline-return/, 'a bare workspace has no console to return to');
 });
 
 test('a text document uploads as fax pages', async () => {

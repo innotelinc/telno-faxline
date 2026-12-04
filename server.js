@@ -75,26 +75,23 @@ function sendHtml(res, status = 200) {
   } catch {
     return false;
   }
+  const metas = [];
   if (BASE) {
     // Every asset is absolute in the source page; under a prefix it has to be
     // asked for at the prefixed path or the browser would fetch the console's
     // own /js/main.js. The meta tag is how the client learns its base without
     // an inline script (the CSP allows no inline script, deliberately).
-    html = html
-      .replace(/(href|src)="\//g, `$1="${BASE}/`)
-      .replace('</head>', `    <meta name="faxline-base" content="${BASE}" />\n  </head>`);
+    html = html.replace(/(href|src)="\//g, `$1="${BASE}/`);
+    metas.push(`<meta name="faxline-base" content="${BASE}" />`);
   }
-
-  // The way back. The console that proxied this page names its own root in
-  // `x-faxline-return`, so the workspace offers a link home without hard-coding
-  // one deployment's path; a standalone run sends no header and gets none.
-  const back = String(res.req?.headers?.['x-faxline-return'] || process.env.FAXLINE_RETURN || '').trim();
-  if (back.startsWith('/') && !back.startsWith('//')) {
-    html = html.replace(
-      '</head>',
-      `    <meta name="faxline-return" content="${back.replace(/"/g, '&quot;')}" />\n  </head>`,
-    );
+  // The console proxy says where its own root is. That is the only thing that
+  // makes a "Back to Telno" link correct: the workspace cannot know the
+  // console's path, and guessing it is what sent people to a 404.
+  const returnTo = String(res.req?.headers?.['x-faxline-return'] || '').trim();
+  if (/^\/(?!\/)[^\s]*$/.test(returnTo)) {
+    metas.push(`<meta name="faxline-return" content="${returnTo}" />`);
   }
+  if (metas.length) html = html.replace('</head>', `    ${metas.join('\n    ')}\n  </head>`);
   res.writeHead(status, {
     ...SECURITY_HEADERS,
     'Content-Type': MIME['.html'],

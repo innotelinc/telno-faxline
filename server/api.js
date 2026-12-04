@@ -12,7 +12,8 @@ import {
   uid,
 } from './util.js';
 import { store } from './store.js';
-import { buildFaxRender, pageToSvg, renderFaxPdf } from './render.js';
+import { buildFaxRender, pageToSvg, renderFaxPdf, textDocumentPages } from './render.js';
+import { documentText } from './docs.js';
 import { providerStatus, estimateCost } from './providers.js';
 import {
   cancelFax,
@@ -560,10 +561,25 @@ const routes = [
     for (const part of parts) {
       if (!part.filename || !part.content.length) continue;
       const mime = part.contentType.split(';')[0].trim().toLowerCase();
-      const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(part.filename);
+      const extension = (/\.([a-z0-9]+)$/i.exec(part.filename) || [])[1]?.toLowerCase() || '';
+      const isPdf = mime === 'application/pdf' || extension === 'pdf';
       const isImage = mime.startsWith('image/');
-      if (!isPdf && !isImage) {
-        throw new HttpError(415, `Unsupported file type: ${part.filename}. Upload PDF or image documents.`);
+      const isText = extension === 'txt' || mime === 'text/plain';
+      const isDocx = extension === 'docx' || mime.includes('wordprocessingml');
+      if (!isPdf && !isImage && !isText && !isDocx) {
+        throw new HttpError(
+          415,
+          `Unsupported file type: ${part.filename}. Upload PDF, Word (.docx), text (.txt) or image documents.`,
+        );
+      }
+      if (isText || isDocx) {
+        const text = documentText(part.filename, part.content);
+        if (!text || !text.trim()) throw new HttpError(422, `${part.filename} has no readable text.`);
+        const pages = textDocumentPages(part.filename, text);
+        const pdf = renderFaxPdf(pages, { title: part.filename });
+        accepted.push(store.files.save(pdf, { name: part.filename, mime: 'application/pdf', pages: pages.length }));
+        if (accepted.length >= 10) break;
+        continue;
       }
       const pages = isPdf ? countPdfPages(part.content) : 1;
       const saved = store.files.save(part.content, { name: part.filename, mime, pages });
@@ -704,7 +720,7 @@ const routes = [
       throw new HttpError(422, 'Webhook URL must be a valid http(s) address.');
     }
     if (body.accent && !/^#[0-9a-fA-F]{6}$/.test(String(body.accent))) {
-      throw new HttpError(422, 'Accent colour must be a hex value such as #757cf2.');
+      throw new HttpError(422, 'Accent color must be a hex value such as #757cf2.');
     }
     const patch = {};
     const passthrough = [

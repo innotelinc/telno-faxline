@@ -38,6 +38,13 @@ const state = {
   faxListener: null,
 };
 
+/**
+ * Where "Back to platform" goes. The console that proxies this workspace
+ * stamps its own root into the page; empty means a standalone run, which has
+ * no platform to go back to.
+ */
+const PLATFORM_RETURN = (document.querySelector('meta[name="faxline-return"]')?.content || '').trim();
+
 const ROUTES = {
   '/overview': { file: 'overview', title: 'Overview', navKey: 'overview' },
   '/send': { file: 'send', title: 'Send fax', navKey: 'send' },
@@ -134,6 +141,9 @@ function topbarHtml() {
   return `
     <header class="topbar">
       <button class="icon-btn hide-sm" data-action="toggle-nav" aria-label="Toggle sidebar" aria-expanded="false" aria-controls="sidebar">${icon('menu', 18)}</button>
+      ${PLATFORM_RETURN
+        ? `<a class="btn btn--ghost btn--sm topbar__back" href="${esc(PLATFORM_RETURN)}" data-platform-return>${icon('chevronLeft', 14)}<span>Back to platform</span></a>`
+        : ''}
       <a class="brand" href="${BASE}/overview" data-link aria-label="Telno Faxline home">
         <span class="brand__mark">${icon('printer', 16)}</span>
         <span class="brand__name">Telno Faxline</span>
@@ -270,6 +280,16 @@ async function renderRoute() {
     }
     currentTeardown = null;
   }
+  // A delegated listener belongs to the element its view mounted on. Reusing
+  // one <main> would keep every earlier view's handlers alive, so a click on
+  // contacts would still be answered by the settings view's theme swatches.
+  const freshRoot = document.createElement('main');
+  freshRoot.id = 'main-view';
+  freshRoot.className = 'main';
+  freshRoot.tabIndex = -1;
+  viewRoot.replaceWith(freshRoot);
+  viewRoot = freshRoot;
+
   viewRoot.setAttribute('aria-busy', 'true');
   viewRoot.innerHTML = skeletonHtml();
   refreshChrome();

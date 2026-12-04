@@ -1,7 +1,7 @@
 /*
  * Telno Faxline design tokens.
  * Palette, spacing, radii, motion and elevation are shared by every view; a
- * view never hard-codes a colour so the theme switch is a single attribute.
+ * view never hard-codes a color so the theme switch is a single attribute.
  */
 
 :root {

@@ -20,6 +20,7 @@ import { store } from './store.js';
 import { buildFaxRender } from './render.js';
 import { broadcast } from './hub.js';
 import { nowIso } from './util.js';
+import { deliverWebhook } from './webhooks.js';
 
 const BASE = () => (process.env.TELNO_URL || 'http://127.0.0.1:8080').replace(/\/+$/, '');
 const TOKEN = () => process.env.FAXLINE_TOKEN || '';
@@ -163,6 +164,21 @@ async function importFax(row) {
   });
   broadcast('fax.received', { fax });
   broadcast('stats.stale', { at });
+  // The inbound document is attached for delivery systems that archive or route
+  // the page; a page is tens of kilobytes, and a bigger one is skipped rather
+  // than bloating every webhook body.
+  const pdf = (fax.documents || []).find((doc) => String(doc?.mime || '') === 'application/pdf');
+  const stored = pdf ? store.files.read(pdf.id) : null;
+  const attachment =
+    stored && stored.buffer.length <= 5 * 1024 * 1024
+      ? {
+          name: stored.meta.name,
+          mime: 'application/pdf',
+          pages: stored.meta.pages,
+          base64: stored.buffer.toString('base64'),
+        }
+      : null;
+  void deliverWebhook('fax.received', fax, attachment ? { document: attachment } : {});
   return fax;
 }
 

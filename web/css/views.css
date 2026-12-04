@@ -587,7 +587,9 @@
   flex: 1;
 }
 .filters .search-field {
-  width: 260px;
+  /* Wide enough for the full "Search name, company or number" placeholder. */
+  width: 380px;
+  max-width: 100%;
 }
 .filters .select {
   width: auto;

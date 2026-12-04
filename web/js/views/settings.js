@@ -23,7 +23,7 @@ const TIMEZONES = [
 
 const COVER_TEMPLATES = [
   { key: 'branded', label: 'Branded', desc: 'Accent rule, workspace mark and a signature block.' },
-  { key: 'classic', label: 'Classic', desc: 'Formal letterhead with a centred rule.' },
+  { key: 'classic', label: 'Classic', desc: 'Formal letterhead with a centered rule.' },
   { key: 'minimal', label: 'Minimal', desc: 'Type only — no rules or fills.' },
 ];
 
@@ -97,10 +97,10 @@ export async function render(ctx) {
                 <div class="form-grid">
                   <div class="field"><label class="field__label" for="s-header">Cover header</label>
                     <input class="input" id="s-header" maxlength="60" value="${esc(settings.coverHeader || '')}" /></div>
-                  <div class="field"><label class="field__label" for="s-accent">Accent colour</label>
+                  <div class="field"><label class="field__label" for="s-accent">Accent color</label>
                     <div class="row">
                       <input class="input input--mono" id="s-accent" value="${esc(settings.accent || '#757cf2')}" />
-                      <input type="color" id="s-accent-picker" value="${esc(settings.accent || '#757cf2')}" aria-label="Pick accent colour" style="width:38px;height:34px;padding:2px;border-radius:6px;border:1px solid var(--border);background:var(--surface)" />
+                      <input type="color" id="s-accent-picker" value="${esc(settings.accent || '#757cf2')}" aria-label="Pick accent color" style="width:38px;height:34px;padding:2px;border-radius:6px;border:1px solid var(--border);background:var(--surface)" />
                     </div></div>
                   <div class="field span-2"><label class="field__label" for="s-footer">Confidentiality footer</label>
                     <textarea class="textarea" id="s-footer" style="min-height:70px">${esc(settings.coverFooter || '')}</textarea></div>
@@ -217,19 +217,6 @@ export async function render(ctx) {
             </div>
           </div>
         </section>
-
-        <section class="card danger-zone" data-section="data" hidden style="margin-top:var(--space-4)">
-          <div class="card__head">
-            <div><h2 class="card__title">Danger zone</h2><p class="card__desc">Destructive actions cannot be undone</p></div>
-          </div>
-          <div class="card__body row row--between" style="gap:var(--space-4);flex-wrap:wrap">
-            <div style="min-width:240px;flex:1">
-              <p style="font-size:var(--fs-2);font-weight:600">Reset the demo workspace</p>
-              <p class="muted" style="font-size:var(--fs-1);line-height:1.5">Replaces every fax, contact, number, key and webhook log with the generated sample set. Useful before a demo.</p>
-            </div>
-            <button class="btn btn--danger" type="button" data-action="reset">${icon('trash', 14)} Reset workspace</button>
-          </div>
-        </section>
       </div>
     </div>`;
 
@@ -316,35 +303,21 @@ export async function render(ctx) {
           return;
         }
 
-        const theme = event.target.closest('[data-theme]');
+        // `[data-theme]` alone would also match <html data-theme="light">, so
+        // every click in the view looked like a theme choice.
+        const theme = event.target.closest('button[data-theme]');
         if (theme) {
-          root.querySelectorAll('[data-theme]').forEach((button) => button.setAttribute('aria-pressed', String(button === theme)));
+          root.querySelectorAll('button[data-theme]').forEach((button) => button.setAttribute('aria-pressed', String(button === theme)));
           document.documentElement.dataset.theme = theme.dataset.theme === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme.dataset.theme;
           await patch({ theme: theme.dataset.theme }, null, `Theme set to ${theme.dataset.theme}`);
           return;
         }
 
-        const density = event.target.closest('[data-density]');
+        const density = event.target.closest('button[data-density]');
         if (density) {
-          root.querySelectorAll('[data-density]').forEach((button) => button.setAttribute('aria-pressed', String(button === density)));
+          root.querySelectorAll('button[data-density]').forEach((button) => button.setAttribute('aria-pressed', String(button === density)));
           await patch({ density: density.dataset.density }, null, `Density set to ${density.dataset.density}`);
           return;
-        }
-
-        if (event.target.closest('[data-action="reset"]')) {
-          const confirmed = await confirmDialog({
-            title: 'Reset the demo workspace?',
-            message: 'Every fax, contact, number, API key and webhook delivery is replaced with the generated sample set.',
-            confirmLabel: 'Reset workspace',
-          });
-          if (!confirmed) return;
-          try {
-            await api.post('/api/dev/reset', {});
-            toast.success('Workspace reset');
-            setTimeout(() => window.location.reload(), 400);
-          } catch (error) {
-            toast.error('Reset failed', error.message);
-          }
         }
       });
 
@@ -361,6 +334,7 @@ export async function render(ctx) {
             to: '+1 (212) 555-0110',
             recipientName: 'Priya Raman · Acme Holdings',
             note: 'Attached is the signed packet for your records. Reply on this line if anything needs correcting.',
+            template: selectedTemplate(),
             cover: {
               accent: /^#[0-9a-fA-F]{6}$/.test(value('#s-accent')) ? value('#s-accent') : '#757cf2',
               coverHeader: value('#s-header'),

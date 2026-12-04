@@ -38,7 +38,12 @@ async function request(path, { method = 'GET', body, headers = {}, signal } = {}
     payload = await response.json().catch(() => null);
   }
   if (!response.ok) {
-    throw new ApiError(payload?.error || `Request failed with ${response.status}.`, response.status, payload?.details);
+    // The console answers with { error: { code, message } }; this workspace
+    // answers with { error: "…" }. Either has to reach the UI as text.
+    const detail = payload?.error;
+    const message =
+      detail && typeof detail === 'object' ? detail.message || detail.code || '' : detail;
+    throw new ApiError(message || `Request failed with ${response.status}.`, response.status, payload?.details);
   }
   return payload;
 }

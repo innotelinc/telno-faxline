@@ -7,7 +7,7 @@ import { broadcast } from './hub.js';
 import { store } from './store.js';
 import { getProvider } from './providers.js';
 import { nowIso, pick, seededRandom, uid } from './util.js';
-import { buildFaxRender } from './render.js';
+import { buildFaxRender, renderFaxPdf } from './render.js';
 import { deliverWebhook } from './webhooks.js';
 
 const timers = new Map();
@@ -75,6 +75,25 @@ async function documentsFor(fax) {
     if (stored) collected.push({ ...stored.meta, buffer: stored.buffer });
   }
   return collected;
+}
+
+/**
+ * The cover page is part of the transmission, not just the preview.
+ *
+ * The switch used to receive only the first attachment, so a fax sent from here
+ * arrived without the page the sender had just written. Rendering the stored
+ * cover and handing it over first keeps the page order the preview promised.
+ */
+function coverFor(fax) {
+  const pages = fax.render?.pages;
+  if (!Array.isArray(pages) || !pages.length) return null;
+  const base = String(fax.subject || 'cover').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  return {
+    name: `${base || 'cover'}.pdf`,
+    mime: 'application/pdf',
+    pages: pages.length,
+    buffer: renderFaxPdf(pages, { title: fax.subject, createdAt: fax.created_at }),
+  };
 }
 
 /**
@@ -244,7 +263,7 @@ export async function dispatch(faxId) {
     try {
       const files = await documentsFor(sending);
       const callbackUrl = `${process.env.PUBLIC_BASE_URL || 'http://localhost:4321'}/api/webhooks/provider`;
-      const result = await provider.send({ fax: sending, files, callbackUrl });
+      const result = await provider.send({ fax: sending, files, coverPdf: coverFor(sending), callbackUrl });
       const latest = store.faxes.get(faxId);
       if (!latest) return;
       store.faxes.update(faxId, { provider_ref: result.providerRef ?? latest.provider_ref });

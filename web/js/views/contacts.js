@@ -10,7 +10,7 @@ export async function render(ctx) {
       <div class="page-head__text">
         <p class="eyebrow">Directory</p>
         <h1 class="page-title">Contacts</h1>
-        <p class="page-sub">Saved fax destinations with groups, favourites and one-click compose. Contacts power autocomplete in the composer.</p>
+        <p class="page-sub">Saved fax destinations with groups, favorites and one-click compose. Contacts power autocomplete in the composer.</p>
       </div>
       <div class="page-head__actions">
         <button class="btn btn--secondary" type="button" data-action="import">${icon('upload', 15)} Import</button>
@@ -25,7 +25,7 @@ export async function render(ctx) {
           <input class="input" type="search" placeholder="Search name, company or number" aria-label="Search contacts" data-search />
         </div>
         <div class="filters__spacer"></div>
-        <button class="chip" type="button" data-favorites aria-pressed="false">${icon('star', 12)} Favourites</button>
+        <button class="chip" type="button" data-favorites aria-pressed="false">${icon('star', 12)} Favorites</button>
         <div class="row row--wrap" style="gap:6px" data-groups>
           <button class="chip" type="button" data-group="all" aria-pressed="true">All <span class="chip--count">${contacts.length}</span></button>
           ${groups
@@ -109,7 +109,7 @@ export async function render(ctx) {
               <datalist id="c-groups">${groups.map((group) => `<option value="${esc(group)}"></option>`).join('')}</datalist></div>
             <div class="field span-2"><label class="field__label" for="c-notes">Notes <span>optional</span></label>
               <textarea class="textarea" id="c-notes" style="min-height:70px">${esc(contact?.notes || '')}</textarea></div>
-            <label class="check span-2"><input type="checkbox" id="c-fav" ${contact?.favorite ? 'checked' : ''} /> <span>Mark as favourite</span></label>
+            <label class="check span-2"><input type="checkbox" id="c-fav" ${contact?.favorite ? 'checked' : ''} /> <span>Mark as favorite</span></label>
           </div>
           <div class="form-error" data-error hidden></div>`,
           footer: `<button class="btn btn--ghost" type="button" data-cancel>Cancel</button>
@@ -156,10 +156,10 @@ export async function render(ctx) {
           const contact = contacts.find((item) => item.id === star.dataset.favorite);
           try {
             await api.patch(`/api/contacts/${contact.id}`, { favorite: !contact.favorite });
-            toast.success(contact.favorite ? 'Removed from favourites' : 'Added to favourites');
+            toast.success(contact.favorite ? 'Removed from favorites' : 'Added to favorites');
             await ctx.reload();
           } catch (error) {
-            toast.error('Could not update favourite', error.message);
+            toast.error('Could not update favorite', error.message);
           }
           return;
         }
@@ -200,7 +200,7 @@ function gridHtml(contacts) {
             <p class="contact-card__name truncate">${esc(contact.name)}</p>
             <p class="contact-card__company truncate">${esc(contact.company || 'Independent')}</p>
           </div>
-          <button class="star-btn" type="button" data-favorite="${esc(contact.id)}" aria-pressed="${Boolean(contact.favorite)}" aria-label="${contact.favorite ? 'Remove favourite' : 'Mark favourite'}">
+          <button class="star-btn" type="button" data-favorite="${esc(contact.id)}" aria-pressed="${Boolean(contact.favorite)}" aria-label="${contact.favorite ? 'Remove favorite' : 'Mark favorite'}">
             ${icon('star', 15)}
           </button>
         </div>

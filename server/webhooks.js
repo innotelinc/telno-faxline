@@ -3,7 +3,7 @@ import { hmacSha256, isHttpUrl, nowIso } from './util.js';
 import { store } from './store.js';
 import { broadcast } from './hub.js';
 
-export async function deliverWebhook(event, fax) {
+export async function deliverWebhook(event, fax, extra = {}) {
   const settings = store.settings.get();
   if (!settings.webhookUrl || !isHttpUrl(settings.webhookUrl)) return null;
   if (Array.isArray(settings.webhookEvents) && !settings.webhookEvents.includes(event)) return null;
@@ -24,6 +24,8 @@ export async function deliverWebhook(event, fax) {
       completedAt: fax.completed_at,
     },
   };
+  // A receiver needs the page itself, not just the fact that one arrived.
+  if (extra.document) payload.document = extra.document;
   const body = JSON.stringify(payload);
   const signature = hmacSha256(settings.webhookSecret || 'dev', body);
 

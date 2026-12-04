@@ -154,8 +154,14 @@ const telno = {
   isConfigured: () => Boolean(env('TELNO_URL') && env('FAXLINE_TOKEN')),
   describe: () =>
     'Live: hands the document to the Telno switch, which transmits it with res_fax over the SIP trunk — no carrier, no per-page fee — and reports the result back here.',
-  async send({ fax, files }) {
-    const document = files[0];
+  async send({ fax, files, coverPdf }) {
+    const attachments = (files || []).filter((file) => file && file.buffer);
+    // The cover page goes first, then the attachments in the order the sender
+    // arranged them. The console joins PDFs with ghostscript; anything it cannot
+    // join stays on the old single-document path rather than losing the cover.
+    const mergeable = Boolean(coverPdf) && attachments.every((file) => String(file.mime || '') === 'application/pdf');
+    const documents = mergeable ? [coverPdf, ...attachments] : attachments;
+    const asDocument = (file) => ({ name: file.name, mime: file.mime, base64: file.buffer.toString('base64') });
     const response = await fetch(`${telnoBase()}/api/faxline/outbound`, {
       method: 'POST',
       headers: {
@@ -171,9 +177,8 @@ const telno = {
         subject: fax.subject,
         body: fax.note,
         pages: fax.pages,
-        document: document
-          ? { name: document.name, mime: document.mime, base64: document.buffer.toString('base64') }
-          : null,
+        documents: documents.length > 1 ? documents.map(asDocument) : null,
+        document: documents.length === 1 ? asDocument(documents[0]) : null,
       }),
     });
     const payload = await response.json().catch(() => ({}));

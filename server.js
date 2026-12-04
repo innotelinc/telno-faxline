@@ -84,6 +84,17 @@ function sendHtml(res, status = 200) {
       .replace(/(href|src)="\//g, `$1="${BASE}/`)
       .replace('</head>', `    <meta name="faxline-base" content="${BASE}" />\n  </head>`);
   }
+
+  // The way back. The console that proxied this page names its own root in
+  // `x-faxline-return`, so the workspace offers a link home without hard-coding
+  // one deployment's path; a standalone run sends no header and gets none.
+  const back = String(res.req?.headers?.['x-faxline-return'] || process.env.FAXLINE_RETURN || '').trim();
+  if (back.startsWith('/') && !back.startsWith('//')) {
+    html = html.replace(
+      '</head>',
+      `    <meta name="faxline-return" content="${back.replace(/"/g, '&quot;')}" />\n  </head>`,
+    );
+  }
   res.writeHead(status, {
     ...SECURITY_HEADERS,
     'Content-Type': MIME['.html'],

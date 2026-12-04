@@ -363,6 +363,23 @@ test('uploads a document and attaches it to a fax', async () => {
   assert.match(missingDoc.body.error, /no longer exists/);
 });
 
+test('a text document uploads as fax pages', async () => {
+  const text = `${'Line one of the notice.\n\n'.repeat(80)}`;
+  const form = new FormData();
+  form.append('files', new Blob([text], { type: 'text/plain' }), 'notice.txt');
+
+  const upload = await request('POST', '/api/uploads', { form });
+  assert.equal(upload.status, 200);
+  const doc = upload.body.documents[0];
+  // The name is what the sender chose; the bytes are a PDF the switch can stage.
+  assert.equal(doc.name, 'notice.txt');
+  assert.equal(doc.mime, 'application/pdf');
+  assert.ok(doc.pages >= 2, 'long text is paginated, not truncated to one page');
+
+  const stored = await bytes(`/api/files/${doc.id}`);
+  assert.equal(stored.buffer.subarray(0, 4).toString('latin1'), '%PDF');
+});
+
 test('manages contacts', async () => {
   const created = await request('POST', '/api/contacts', {
     json: { name: 'E2E Contact', fax: '+1 (503) 555-0101', email: 'e2e@example.com', group: 'Testing' },

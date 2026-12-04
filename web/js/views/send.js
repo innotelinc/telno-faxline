@@ -82,12 +82,12 @@ export async function render(ctx) {
             </div>
           </div>
           <div class="field">
-            <span class="field__label">Documents <span>PDF or image · up to 10</span></span>
-            <input type="file" id="send-files" accept="application/pdf,image/*" multiple hidden />
+            <span class="field__label">Documents <span>PDF, Word, text or image · up to 10</span></span>
+            <input type="file" id="send-files" accept="application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,image/*" multiple hidden />
             <label class="dropzone" for="send-files" data-dropzone tabindex="0" role="button">
               <span>${icon('upload', 18)}</span>
               <span class="dropzone__title">Drop documents here, or browse</span>
-              <span class="dropzone__hint">PDF, JPG or PNG · 25 MB total. Files are stored locally and never leave this machine in simulator mode.</span>
+              <span class="dropzone__hint">PDF, DOCX, TXT, JPG or PNG · 25 MB total. Word and text files are laid out as fax pages.</span>
             </label>
             <div class="attachment-list" data-attachments></div>
           </div>
@@ -296,7 +296,9 @@ export async function render(ctx) {
       }
 
       async function uploadFiles(fileList) {
-        const files = Array.from(fileList || []).filter((file) => /\.(pdf|jpe?g|png|webp)$/i.test(file.name) || file.type.startsWith('image/') || file.type === 'application/pdf');
+        const files = Array.from(fileList || []).filter(
+          (file) => /\.(pdf|docx?|txt|jpe?g|png|webp)$/i.test(file.name) || file.type.startsWith('image/') || file.type === 'application/pdf',
+        );
         if (!files.length) return;
         if (documents.length + files.length > 10) {
           setError('A fax can include at most 10 documents.');
@@ -306,7 +308,7 @@ export async function render(ctx) {
         el.dropzone.classList.add('is-uploading');
         try {
           const result = await api.upload(files);
-          documents = [...documents, ...result.documents];
+          documents = [...documents, ...((result && Array.isArray(result.documents) ? result.documents : []))];
           renderAttachments();
           requestPreview();
           setError('');

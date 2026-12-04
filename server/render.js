@@ -68,6 +68,39 @@ export function wrapText(text, size, maxWidth) {
   return lines;
 }
 
+/**
+ * A text file, or the text of a Word document, as fax pages.
+ *
+ * A .docx cannot travel as a fax; its paragraphs are set in the same monospaced
+ * grid the preview uses, so what is transmitted is what the sender can read.
+ */
+export function textDocumentPages(name, text, { maxPages = 200 } = {}) {
+  const lines = wrapText(text, 9.5, CONTENT_W - 12);
+  const perPage = 52;
+  const pages = [];
+  for (let offset = 0; offset < Math.max(1, lines.length); offset += perPage) {
+    const slice = lines.slice(offset, offset + perPage);
+    const blocks = [
+      block.text(MARGIN, MARGIN + 16, String(name || 'Document'), { size: 11, weight: 'bold' }),
+      block.text(MARGIN, MARGIN + 32, `TEXT DOCUMENT · PAGE ${pages.length + 1}`, {
+        size: 7,
+        font: 'mono',
+        color: '#68707a',
+        tracking: 1.4,
+      }),
+      block.rule(MARGIN, MARGIN + 42, PAGE_W - MARGIN),
+    ];
+    slice.forEach((line, index) => {
+      if (line) {
+        blocks.push(block.text(MARGIN, MARGIN + 62 + index * 12, line, { size: 9.5, font: 'mono' }));
+      }
+    });
+    pages.push({ kind: 'document', label: `${name || 'Document'} · page ${pages.length + 1}`, blocks });
+    if (pages.length >= maxPages) break;
+  }
+  return pages;
+}
+
 const block = {
   text: (x, y, text, opts = {}) => ({
     type: 'text',

@@ -211,6 +211,25 @@ export async function render(ctx) {
         el.error.innerHTML = message ? `${icon('alert', 14)}<span>${esc(message)}</span>` : '';
       }
 
+      /**
+       * A file is shown by its name, never by an object that happens to hold it.
+       * An upload answered with a nested file record used to reach the card as
+       * `[object Object]`.
+       */
+      function shownName(doc) {
+        const name = doc && typeof doc.name === 'object' && doc.name ? doc.name.name || doc.name.filename : doc?.name;
+        return String(name || 'Document');
+      }
+      function shownPages(doc) {
+        const pages = Number(doc?.pages);
+        return Number.isFinite(pages) && pages > 0 ? pages : 1;
+      }
+      function normalizeUpload(doc) {
+        if (!doc) return null;
+        if (typeof doc === 'string') return { id: doc, name: doc, pages: 1 };
+        return { ...doc, name: shownName(doc), pages: shownPages(doc) };
+      }
+
       function renderAttachments() {
         if (!documents.length) {
           el.attachments.innerHTML = '';
@@ -221,8 +240,8 @@ export async function render(ctx) {
             (doc, index) => `<div class="attachment">
               <span class="attachment__icon">${icon(doc.kind === 'image' ? 'image' : 'file', 13)}</span>
               <div class="attachment__body">
-                <p class="attachment__name truncate">${esc(doc.name)}</p>
-                <p class="attachment__meta">${doc.pages} page(s) · ${esc(doc.sizeLabel || fmt.bytes(doc.size || 0))}</p>
+                <p class="attachment__name truncate">${esc(shownName(doc))}</p>
+                <p class="attachment__meta">${shownPages(doc)} page(s) · ${esc(doc.sizeLabel || fmt.bytes(doc.size || 0))}</p>
               </div>
               <div class="attachment__actions">
                 <button class="icon-btn" type="button" data-move="up" data-index="${index}" aria-label="Move up" ${index === 0 ? 'disabled' : ''}>${icon('chevronLeft', 13)}</button>
@@ -308,7 +327,8 @@ export async function render(ctx) {
         el.dropzone.classList.add('is-uploading');
         try {
           const result = await api.upload(files);
-          documents = [...documents, ...((result && Array.isArray(result.documents) ? result.documents : []))];
+          const uploaded = result && Array.isArray(result.documents) ? result.documents : [];
+          documents = [...documents, ...uploaded.map(normalizeUpload).filter(Boolean)];
           renderAttachments();
           requestPreview();
           setError('');

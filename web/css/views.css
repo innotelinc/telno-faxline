@@ -734,15 +734,26 @@
   padding: 2px;
 }
 .fax-page-chip {
-  width: 34px;
-  min-height: 44px;
+  width: 46px;
+  padding: 0 0 2px;
   border: 1px solid var(--border);
   border-radius: 4px;
   background: #fff;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 9px;
+  line-height: 1.5;
   cursor: pointer;
+  overflow: hidden;
+}
+.fax-page-chip img {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #fff;
+}
+.fax-page-chip span {
+  display: block;
 }
 .fax-page-chip[aria-current='true'] {
   border-color: var(--accent);
@@ -750,8 +761,21 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+.fax-preview__stage {
+  flex: 1;
+  min-width: 0;
+}
+.fax-page-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+}
 .fax-page-viewer {
   flex: 1;
+  width: 100%;
   min-width: 0;
   /* Letter's shape, so the frame has room for the whole page and no scrollbar. */
   aspect-ratio: 612 / 792;
@@ -759,6 +783,23 @@
   border: 1px solid var(--border);
   border-radius: 12px;
   background: #fff;
+}
+
+@media (max-width: 640px) {
+  .fax-preview {
+    flex-direction: column;
+  }
+  .fax-page-rail {
+    flex-direction: row;
+    width: 100%;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .fax-page-chip {
+    flex: none;
+    width: 40px;
+  }
 }
 
 .page-strip {

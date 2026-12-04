@@ -29,6 +29,17 @@ const RECON_ID = 'fax_in_recon03';
 const PDF = Buffer.from('%PDF-1.4\nreceived-page\n%%EOF\n', 'latin1');
 const TIFF = Buffer.from('II*\u0000fake-tiff-page-bytes', 'latin1');
 
+// The suite may run on a host without ghostscript. The route's contract is
+// "ask the renderer for this page and serve what it wrote", so a stub that
+// answers --version and writes a PNG is enough to test it.
+const gsStub = path.join(workDir, 'fake-gs.sh');
+fs.writeFileSync(
+  gsStub,
+  '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 10.06.0; exit 0; fi\nout=""\nfor arg in "$@"; do case "$arg" in -sOutputFile=*) out="\${arg#-sOutputFile=}";; esac; done\nprintf "\\211PNG\\r\\n\\032\\n" > "$out"\n',
+  { mode: 0o755 },
+);
+process.env.FAXLINE_GS = gsStub;
+
 const receivedRow = (id, extra = {}) => ({
   id,
   from: '4132642700',
@@ -233,6 +244,29 @@ test('a received fax appears in the inbox with its page as a real PDF', async ()
   assert.equal(preview.headers.get('content-type'), 'application/pdf');
   assert.match(preview.headers.get('content-disposition') || '', /^inline/);
   assert.deepEqual(Buffer.from(await preview.arrayBuffer()), PDF);
+});
+
+test('a received page can be shown as an image instead of a PDF download', async () => {
+  const fax = (await waitForInbound((rows) => rows.some((row) => row.provider_ref === RECEIVED_ID))).find(
+    (row) => row.provider_ref === RECEIVED_ID,
+  );
+  const image = await fetch(`${base()}/api/faxes/${fax.id}/page/0.png`, {
+    headers: { 'x-faxline-token': TOKEN },
+  });
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get('content-type'), 'image/png');
+  const bytes = Buffer.from(await image.arrayBuffer());
+  assert.deepEqual(bytes.subarray(0, 4), Buffer.from([0x89, 0x50, 0x4e, 0x47]), 'the page is a PNG');
+
+  const thumb = await fetch(`${base()}/api/faxes/${fax.id}/page/1.png?size=thumb`, {
+    headers: { 'x-faxline-token': TOKEN },
+  });
+  assert.equal(thumb.status, 200, 'the rail asks for smaller pages');
+
+  const missing = await fetch(`${base()}/api/faxes/${fax.id}/page/9.png`, {
+    headers: { 'x-faxline-token': TOKEN },
+  });
+  assert.equal(missing.status, 404, 'a page the fax does not have is not invented');
 });
 
 test('a failed reception is shown, not invented as a page', async () => {

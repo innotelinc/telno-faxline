@@ -487,9 +487,11 @@ export async function openFax(id) {
         ${receivedPdf
           ? `<div class="fax-preview">
               <div class="fax-page-rail" role="group" aria-label="Received pages">
-                ${Array.from({ length: Math.max(1, Number(fax.pages) || 1) }, (_, index) => `<button class="fax-page-chip" type="button" data-received-page="${index + 1}" aria-current="${index === 0}" aria-label="Show page ${index + 1}">${index + 1}</button>`).join('')}
+                ${Array.from({ length: Math.max(1, Number(fax.pages) || 1) }, (_, index) => `<button class="fax-page-chip" type="button" data-received-page="${index}" aria-current="${index === 0}" aria-label="Show page ${index + 1}"><img src="${BASE}/api/faxes/${encodeURIComponent(fax.id)}/page/${index}.png?size=thumb" alt="" loading="lazy" /><span>${index + 1}</span></button>`).join('')}
               </div>
-              <iframe class="fax-page-viewer" title="Received fax pages" src="${BASE}/api/faxes/${encodeURIComponent(fax.id)}/pdf?inline=1#page=1&zoom=page-fit&navpanes=0"></iframe>
+              <div class="fax-preview__stage">
+                <img class="fax-page-image" src="${BASE}/api/faxes/${encodeURIComponent(fax.id)}/page/0.png" alt="Received fax page 1" />
+              </div>
             </div>`
           : `<div class="page-strip">
           ${(render.pages || [])
@@ -550,18 +552,30 @@ export async function openFax(id) {
     actions.push(`<button class="btn btn--ghost" type="button" data-drawer-action="delete" style="margin-left:auto;color:var(--danger)">${icon('trash', 14)}</button>`);
     handle.setFoot(actions.join(''));
 
-    // A received fax arrives as one PDF, so its page rail moves the viewer to
-    // the page instead of swapping an image. `zoom=page-fit` keeps the whole
-    // page in the frame, which is what stops the viewer from scrolling.
-    const viewer = handle.body.querySelector('.fax-page-viewer');
+    // A received fax arrives as one PDF, and the workspace renders its pages to
+    // images: a browser set to download PDFs cannot turn this preview into a
+    // download, and a page scaled to the drawer's width needs no scrollbar. A
+    // host without a renderer swaps the stage for the inline PDF it showed
+    // before, so the preview is never blank.
+    const pageImage = handle.body.querySelector('.fax-page-image');
     const receivedPages = $$('.fax-page-chip', handle.body);
     receivedPages.forEach((chip) => {
       chip.addEventListener('click', () => {
         receivedPages.forEach((item) => item.setAttribute('aria-current', String(item === chip)));
-        if (!viewer) return;
-        viewer.src = `${BASE}/api/faxes/${encodeURIComponent(fax.id)}/pdf?inline=1#page=${chip.dataset.receivedPage}&zoom=page-fit&navpanes=0`;
+        if (!pageImage) return;
+        pageImage.src = `${BASE}/api/faxes/${encodeURIComponent(fax.id)}/page/${chip.dataset.receivedPage}.png`;
+        pageImage.alt = `Received fax page ${Number(chip.dataset.receivedPage) + 1}`;
       });
     });
+    pageImage?.addEventListener(
+      'error',
+      () => {
+        const preview = handle.body.querySelector('.fax-preview');
+        if (!preview) return;
+        preview.outerHTML = `<iframe class="fax-page-viewer" title="Received fax pages" src="${BASE}/api/faxes/${encodeURIComponent(fax.id)}/pdf?inline=1#page=1&zoom=page-fit&navpanes=0"></iframe>`;
+      },
+      { once: true },
+    );
 
     // Rendered pages (everything this workspace draws itself) are SVGs, so the
     // enlarged page is an image rather than the PDF a transmission needs.

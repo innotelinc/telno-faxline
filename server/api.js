@@ -15,6 +15,7 @@ import { store } from './store.js';
 import { buildFaxRender, pageToSvg, renderFaxPdf, textDocumentPages } from './render.js';
 import { documentText } from './docs.js';
 import { imagePdf } from './images.js';
+import { renderPdfPage } from './raster.js';
 import { providerStatus, estimateCost } from './providers.js';
 import {
   cancelFax,
@@ -460,6 +461,39 @@ const routes = [
       'Cache-Control': 'public, max-age=300',
     });
     res.end(svg);
+    return undefined;
+  }),
+
+  route('GET', '/api/faxes/:id/page/:index.png', ({ params, res, query }) => {
+    const fax = store.faxes.get(params.id);
+    if (!fax) throw new HttpError(404, 'Fax not found.');
+    // Only a received fax has a page that has to be rasterised: what the
+    // workspace draws itself is already an SVG. A fax that is not inbound, or
+    // an inbound row whose document never arrived, has nothing to show here.
+    const received = (fax.documents || [])
+      .map((doc) => (doc?.id ? store.files.get(doc.id) : null))
+      .find((doc) => doc && String(doc.mime || '') === 'application/pdf');
+    if (!received) throw new HttpError(404, 'This fax has no received page to render.');
+    const file = store.files.read(received.id);
+    if (!file) throw new HttpError(404, 'File not found.');
+    const index = Number(params.index);
+    const pageCount = Math.max(1, Number(fax.pages) || 1);
+    if (!Number.isInteger(index) || index < 0 || index >= pageCount) {
+      throw new HttpError(404, 'Page not found.');
+    }
+    const png = renderPdfPage(file.buffer, index, {
+      resolution: query?.get('size') === 'thumb' ? 56 : 150,
+    });
+    if (!png) {
+      // The drawer reads this as "no image" and shows the PDF inline instead.
+      throw new HttpError(503, 'This host has no PDF renderer, so the page cannot be shown as an image.');
+    }
+    res.writeHead(200, {
+      'Content-Type': 'image/png',
+      'Content-Length': png.length,
+      'Cache-Control': 'private, max-age=600',
+    });
+    res.end(png);
     return undefined;
   }),
 

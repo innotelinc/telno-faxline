@@ -207,11 +207,37 @@ const telno = {
 
 const REGISTRY = { simulator, telno, telnyx, webhook };
 
+/**
+ * What a requested provider with no credentials is: a refusal, not a
+ * simulation.
+ *
+ * Falling back to the simulator made a misconfigured deployment look healthy —
+ * rows marked delivered that never reached a phone line. A send now fails with
+ * the reason, and the row says so.
+ */
+function unavailable(requested) {
+  const name = requested || 'The requested provider';
+  return {
+    id: 'unavailable',
+    name: `${name} (not configured)`,
+    mode: 'live',
+    docsUrl: '',
+    requiredEnv: [],
+    isConfigured: () => false,
+    describe: () => `${name} has no credentials in this environment, so no fax will be transmitted.`,
+    async send() {
+      throw new Error(`${name} is not configured; the fax was not transmitted.`);
+    },
+    async cancel() {
+      return false;
+    },
+  };
+}
+
 export function getProvider() {
   const requested = (env('FAX_PROVIDER') || 'simulator').toLowerCase();
   const provider = REGISTRY[requested];
-  if (!provider) return simulator;
-  if (!provider.isConfigured()) return simulator;
+  if (!provider || !provider.isConfigured()) return unavailable(requested);
   return provider;
 }
 

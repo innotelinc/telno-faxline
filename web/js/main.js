@@ -101,11 +101,11 @@ function sidebarHtml() {
   }).join('');
 
   const provider = state.provider;
-  const planTitle = provider?.mode === 'simulated' ? 'Simulator mode' : `${provider?.name ?? 'Provider'} connected`;
+  const planTitle = provider?.mode === 'live' ? `${provider?.name ?? 'Provider'} connected` : 'No live provider';
   const planText =
-    provider?.mode === 'simulated'
-      ? 'Every fax is rendered and simulated locally. Add provider keys to go live.'
-      : 'Live transmissions are handled by your configured provider.';
+    provider?.mode === 'live'
+      ? 'Transmissions are handled by your configured provider.'
+      : 'Sends are refused until a provider is configured. Nothing is simulated.';
 
   return `
     <div class="nav">${groups}</div>
@@ -113,7 +113,7 @@ function sidebarHtml() {
       <div class="plan-card">
         <p class="plan-card__title">${esc(planTitle)}</p>
         <p class="plan-card__text">${esc(planText)}</p>
-        <div class="meter" role="presentation"><div class="meter__fill" style="width:${provider?.mode === 'simulated' ? 34 : 82}%"></div></div>
+        <div class="meter" role="presentation"><div class="meter__fill" style="width:${provider?.mode === 'live' ? 82 : 0}%"></div></div>
         <a class="section-link" href="${BASE}/developer" data-link>Provider settings ${icon('arrowRight', 12)}</a>
       </div>
       <div class="sidebar__links">
@@ -121,8 +121,8 @@ function sidebarHtml() {
         <a href="${BASE}/settings" data-link>Docs</a>
       </div>
       <div class="sidebar__status">
-        <span class="status-dot ${provider?.mode === 'simulated' ? 'status-dot--warn' : ''}"></span>
-        ${provider?.mode === 'simulated' ? 'Local simulator' : esc(provider?.name || 'Provider')}
+        <span class="status-dot ${provider?.mode === 'live' ? '' : 'status-dot--warn'}"></span>
+        ${provider?.mode === 'live' ? esc(provider?.name || 'Provider') : 'No provider configured'}
         <span class="faint">· v1.0</span>
       </div>
     </div>`;
@@ -143,9 +143,9 @@ function topbarHtml() {
         <span class="ws-switch__text truncate">${esc(settings.workspaceName || 'Workspace')}</span>
         ${icon('chevronDown', 12)}
       </button>
-      ${provider?.mode === 'simulated'
-        ? `<span class="demo-pill" title="No provider keys detected: transmissions are simulated"><span class="demo-pill__pulse"></span><span class="demo-pill__label">Simulator</span></span>`
-        : `<span class="demo-pill" title="Live provider active"><span class="demo-pill__pulse"></span><span class="demo-pill__label">Live</span></span>`}
+      ${provider?.mode === 'live'
+        ? `<span class="demo-pill" title="Live provider active"><span class="demo-pill__pulse"></span><span class="demo-pill__label">Live</span></span>`
+        : `<span class="demo-pill" title="No provider configured: sends are refused"><span class="demo-pill__pulse"></span><span class="demo-pill__label">Not configured</span></span>`}
       <div class="topbar__spacer"></div>
       <button class="search-trigger" data-action="open-palette" aria-label="Search workspace">
         ${icon('search', 14)}<span>Search workspace…</span><kbd>⌘K</kbd>
@@ -398,10 +398,6 @@ function connectStream() {
   }
   source.addEventListener('counts.stale', () => refreshStatsSoon(false));
   source.addEventListener('stats.stale', () => refreshStatsSoon(!document.querySelector('.drawer')));
-  source.addEventListener('workspace.reset', () => {
-    toast.info('Demo workspace reset', 'Reloading fresh sample data.');
-    setTimeout(() => window.location.reload(), 400);
-  });
   source.addEventListener('settings.updated', (event) => {
     const data = safeParse(event.data);
     if (data?.settings) {
@@ -446,6 +442,12 @@ export async function openFax(id) {
         <span class="faint mono" style="font-size:10.5px">${esc(fax.direction === 'in' ? 'Inbound' : 'Outbound')} · ${fmt.plural(fax.pages, 'page')}</span>
       </div>`;
     const isInbound = fax.direction === 'in';
+    // A fax received by the switch is stored as the PDF its pages were
+    // converted to, so the drawer can show the page that arrived rather than a
+    // rendered cover.
+    const receivedPdf = isInbound
+      ? (fax.documents || []).find((doc) => doc && String(doc.mime || '') === 'application/pdf')
+      : null;
     handle.setBody(`
       <div class="detail-meta">
         <div class="detail-meta__item"><span class="detail-meta__label">${isInbound ? 'From' : 'To'}</span>
@@ -468,7 +470,10 @@ export async function openFax(id) {
           <p class="eyebrow">Pages</p>
           <a class="section-link" href="${BASE}/api/faxes/${encodeURIComponent(fax.id)}/pdf" download>Download PDF ${icon('download', 12)}</a>
         </div>
-        <div class="page-strip">
+        ${receivedPdf
+          ? `<iframe class="fax-page-viewer" title="Received fax pages" src="${BASE}/api/faxes/${encodeURIComponent(fax.id)}/pdf" style="width:100%;height:540px;border:1px solid var(--border);border-radius:12px;background:#fff"></iframe>
+             <p class="faint" style="font-size:var(--fs-1);margin-top:6px">The PDF is the page the switch received.</p>`
+          : `<div class="page-strip">
           ${(render.pages || [])
             .map(
               (page, index) => `<button class="page-thumb" type="button" data-page="${index}" aria-current="${index === 0}" aria-label="Preview page ${index + 1}">
@@ -477,7 +482,7 @@ export async function openFax(id) {
               </button>`,
             )
             .join('')}
-        </div>
+        </div>`}
       </div>
       <div>
         <p class="eyebrow" style="margin-bottom:10px">Delivery timeline</p>
@@ -609,21 +614,6 @@ function paletteItems() {
       hint: 'T',
       icon: 'moon',
       run: () => cycleTheme(),
-    },
-    {
-      group: 'Actions',
-      label: 'Receive a demo inbound fax',
-      hint: 'S',
-      icon: 'inbox',
-      run: async () => {
-        try {
-          await api.post('/api/dev/simulate-inbound', {});
-          toast.info('Inbound fax simulated');
-          refreshStatsSoon(true);
-        } catch (error) {
-          toast.error('Simulation failed', error.message);
-        }
-      },
     },
     {
       group: 'Actions',
@@ -883,7 +873,7 @@ function openAccount() {
         <div class="detail-meta__item"><span class="detail-meta__label">Email</span><span class="detail-meta__value detail-meta__value--mono">${esc(settings.userEmail || '—')}</span></div>
         <div class="detail-meta__item"><span class="detail-meta__label">Timezone</span><span class="detail-meta__value">${esc(settings.timezone || '—')}</span></div>
         <div class="detail-meta__item"><span class="detail-meta__label">Provider</span><span class="detail-meta__value">${esc(state.provider?.name || '—')}</span></div>
-        <div class="detail-meta__item"><span class="detail-meta__label">Mode</span><span class="detail-meta__value">${esc(state.provider?.mode || 'simulated')}</span></div>
+                  <div class="detail-meta__item"><span class="detail-meta__label">Mode</span><span class="detail-meta__value">${esc(state.provider?.mode || 'not configured')}</span></div>
       </div>
       <div class="inline-note">Telno Faxline runs as a single local workspace. Add access control in front of it before exposing the port publicly.</div>`,
     footer: `<a class="btn btn--secondary" href="/settings" data-link>Workspace settings</a>

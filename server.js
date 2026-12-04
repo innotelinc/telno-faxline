@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { handleApi } from './server/api.js';
 import { store } from './server/store.js';
 import { resumePending } from './server/engine.js';
+import { startInboundSync } from './server/inbound.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.join(ROOT, 'web');
@@ -179,15 +180,18 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-// The 30-day demo workspace exists so a fresh clone has something to look at.
-// A deployment facing real numbers must not open with 49 invented faxes in its
-// audit trail, so seeding is opt-out and the service unit sets FAXLINE_SEED_DEMO=0.
-if (!store.isSeeded() && process.env.FAXLINE_SEED_DEMO !== '0') {
+// The 30-day demo workspace exists so a development copy has something to look
+// at. A deployment facing real numbers must never open with invented faxes in
+// its audit trail, so seeding is opt-in: nothing is invented unless asked for.
+if (!store.isSeeded() && process.env.FAXLINE_SEED_DEMO === '1') {
   console.log('[faxline] seeding demo workspace…');
   store.resetDemo();
 }
 
 resumePending();
+// Inbound faxes are the console's: this copies what the switch received into
+// the workspace's own inbox, starting with whatever is already there.
+startInboundSync();
 
 server.listen(PORT, HOST, () => {
   const provider = process.env.FAX_PROVIDER || 'simulator';

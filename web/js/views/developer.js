@@ -190,14 +190,14 @@ export async function render(ctx) {
           <div class="card__head">
             <div>
               <h2 class="card__title">Provider</h2>
-              <p class="card__desc">${esc(provider.name || 'Simulator')}</p>
+              <p class="card__desc">${esc(provider.name || 'No provider')}</p>
             </div>
             <span class="pill ${provider.mode === 'live' ? 'pill--success' : 'pill--warning'}">${esc(provider.mode || 'simulated')}</span>
           </div>
           <div class="card__body stack">
             <p class="muted" style="font-size:var(--fs-2);line-height:1.55">${esc(provider.description || '')}</p>
             ${provider.fallback
-              ? `<div class="inline-note inline-note--warn">${icon('alert', 14)}<span><strong style="color:var(--fg)">${esc(provider.requested)}</strong> was requested but is not configured, so the simulator is active.</span></div>`
+              ? `<div class="inline-note inline-note--warn">${icon('alert', 14)}<span><strong style="color:var(--fg)">${esc(provider.requested)}</strong> was requested but is not configured: sends are refused rather than simulated.</span></div>`
               : ''}
             ${envRows.length
               ? `<div class="stack--sm" style="display:flex;flex-direction:column;gap:6px">
@@ -232,15 +232,13 @@ export async function render(ctx) {
         <section class="card">
           <div class="card__head">
             <div>
-              <h2 class="card__title">Simulator controls</h2>
-              <p class="card__desc">Exercise edge cases without a carrier</p>
+              <h2 class="card__title">History</h2>
+              <p class="card__desc">Every transmission this workspace holds</p>
             </div>
           </div>
           <div class="card__body stack--sm" style="display:flex;flex-direction:column;gap:8px">
-            <button class="btn btn--secondary" type="button" data-action="simulate">${icon('inbox', 14)} Receive an inbound fax</button>
-            <button class="btn btn--secondary" type="button" data-action="fail-next">${icon('alert', 14)} Force the next fax to fail</button>
             <a class="btn btn--ghost" href="/api/faxes?direction=out&limit=100" download>${icon('download', 14)} Export transmissions JSON</a>
-            <button class="btn btn--ghost" type="button" data-action="reset" style="color:var(--danger)">${icon('rotate', 14)} Reset demo workspace</button>
+            <a class="btn btn--ghost" href="/api/faxes?direction=in&limit=100" download>${icon('download', 14)} Export received faxes JSON</a>
           </div>
         </section>
 
@@ -318,40 +316,6 @@ export async function render(ctx) {
             button.disabled = false;
           }
           return;
-        }
-        if (action === 'simulate') {
-          try {
-            const { fax } = await api.post('/api/dev/simulate-inbound', {});
-            toast.success('Inbound fax received', `${fax.recipient_name} · ${fmt.plural(fax.pages, 'page')}`);
-            await ctx.reload();
-          } catch (error) {
-            toast.error('Simulation failed', error.message);
-          }
-          return;
-        }
-        if (action === 'fail-next') {
-          try {
-            await api.post('/api/dev/fail-next', { enabled: true });
-            toast.warn('Next fax will fail', 'The simulator will report a carrier failure so you can test retries.');
-          } catch (error) {
-            toast.error('Could not arm the simulator', error.message);
-          }
-          return;
-        }
-        if (action === 'reset') {
-          const confirmed = await confirmDialog({
-            title: 'Reset the demo workspace?',
-            message: 'All faxes, contacts, numbers, keys and webhook deliveries are replaced with a fresh sample set.',
-            confirmLabel: 'Reset workspace',
-          });
-          if (!confirmed) return;
-          try {
-            await api.post('/api/dev/reset', {});
-            toast.success('Workspace reset');
-            setTimeout(() => window.location.reload(), 400);
-          } catch (error) {
-            toast.error('Reset failed', error.message);
-          }
         }
       });
     },

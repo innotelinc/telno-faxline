@@ -140,6 +140,10 @@ before(async () => {
       PORT: String(port),
       HOST: '127.0.0.1',
       FAX_PROVIDER: 'simulator',
+      // The simulator and its sample workspace exist for a development copy;
+      // a real deployment runs with these unset.
+      FAXLINE_DEV_TOOLS: '1',
+      FAXLINE_SEED_DEMO: '1',
       TELNO_URL: `http://127.0.0.1:${telnoPort}`,
       FAX_WEBHOOK_SECRET: '',
       PUBLIC_BASE_URL: '',

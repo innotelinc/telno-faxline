@@ -26,7 +26,6 @@ function recentRows(faxes, ctx) {
             <div class="cell-main__text">
               <span class="cell-title">${esc(fax.subject || 'Untitled fax')}</span>
               <span class="cell-sub">${esc(inbound ? fax.recipient_name : fax.recipient_name)}</span>
-              ${!inbound && fax.status === 'failed' ? `<button class="section-link" type="button" data-resend="${esc(fax.id)}">Resend to another number ${icon('arrowRight', 11)}</button>` : ''}
             </div>
           </div>
         </td>
@@ -106,7 +105,6 @@ export async function render(ctx) {
         </p>
       </div>
       <div class="page-head__actions">
-        <button class="btn btn--secondary" type="button" data-action="simulate-inbound">${icon('inbox', 15)} Simulate inbound</button>
         <a class="btn btn--primary" href="/send" data-link>${icon('send', 15)} New fax</a>
       </div>
     </header>
@@ -286,15 +284,6 @@ export async function render(ctx) {
         ctx.navigate(to ? `/send?to=${encodeURIComponent(to)}` : '/send');
       });
 
-      root.querySelectorAll('[data-resend]').forEach((button) => {
-        // A failed fax is worth another attempt, often on a corrected number:
-        // the composer opens with this fax's cover and pages already in it.
-        button.addEventListener('click', (event) => {
-          event.stopPropagation();
-          ctx.navigate(`/send?resend=${encodeURIComponent(button.dataset.resend)}`);
-        });
-      });
-
       root.querySelectorAll('[data-fax]').forEach((row) => {
         const open = () => ctx.openFax(row.dataset.fax);
         row.addEventListener('click', open);
@@ -304,20 +293,6 @@ export async function render(ctx) {
             open();
           }
         });
-      });
-
-      root.querySelector('[data-action="simulate-inbound"]')?.addEventListener('click', async (event) => {
-        const button = event.currentTarget;
-        button.disabled = true;
-        try {
-          const { fax } = await (await import('../lib.js')).api.post('/api/dev/simulate-inbound', {});
-          ctx.toast.success('Inbound fax received', `${fax.recipient_name} · ${fax.pages} page(s)`);
-          await ctx.reload();
-        } catch (error) {
-          ctx.toast.error('Could not simulate a fax', error.message);
-        } finally {
-          button.disabled = false;
-        }
       });
     },
   };

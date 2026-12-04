@@ -12,9 +12,6 @@ export async function render(ctx) {
   const params = new URLSearchParams(window.location.search);
   const prefillTo = params.get('to') || '';
   const prefillName = params.get('name') || '';
-  // A failed fax being resent: its cover, note and pages are carried over, and
-  // the recipient is the one thing the operator is expected to correct.
-  const resendId = params.get('resend') || '';
   const numbers = state.numbers.filter((number) => number.capabilities.includes('send'));
   const defaultNumberId = state.settings?.defaultNumberId || numbers[0]?.id || '';
   const contacts = state.contacts;
@@ -457,31 +454,13 @@ export async function render(ctx) {
       syncSummary();
       requestPreview();
       el.to.focus();
-
-      if (resendId) {
-        api
-          .get(`/api/faxes/${encodeURIComponent(resendId)}`)
-          .then(({ fax }) => {
-            el.to.value = fax.to_number || el.to.value;
-            el.name.value = fax.recipient_name || el.name.value;
-            el.subject.value = fax.subject || el.subject.value;
-            el.note.value = fax.note || el.note.value;
-            el.counter.textContent = `${el.note.value.length} / 4000`;
-            documents = (fax.documents || []).filter((doc) => doc && doc.id);
-            renderAttachments();
-            syncSummary();
-            requestPreview();
-            el.to.focus();
-            el.to.select();
-          })
-          .catch((error) => setError(`Could not open the failed fax: ${error.message}`));
-      }
     },
   };
 }
 
 function providerNote(state) {
-  return state.provider?.mode === 'simulated'
-    ? 'Simulator mode — no PSTN transmission occurs.'
-    : `Live via ${state.provider?.name || 'provider'} · status arrives by webhook.`;
+  if (state.provider?.mode !== 'live') {
+    return 'No provider is configured, so a send is refused rather than simulated.';
+  }
+  return `Live via ${state.provider?.name || 'provider'} · status arrives by webhook.`;
 }

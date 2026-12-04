@@ -59,6 +59,23 @@ export async function telnoNumbers({ maxAgeMs = CACHE_MS } = {}) {
   return cache;
 }
 
+/**
+ * Remove a received fax at the console.
+ *
+ * An inbound fax exists in both databases, so a delete has to reach both. The
+ * workspace calls this first and only forgets its own row when the console has
+ * agreed; the next sync would otherwise import the fax again.
+ */
+export async function deleteInboundFax(ref) {
+  const response = await fetch(`${TELNO_URL}/api/faxline/inbound/${encodeURIComponent(ref)}`, {
+    method: 'DELETE',
+    headers: { accept: 'application/json', 'x-faxline-token': TOKEN },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error(`the console answered ${response.status}`);
+  return true;
+}
+
 /** The workspace's numbers, with the default marked the way the composer expects. */
 export async function faxNumbers(preferredId = '') {
   const { numbers, reachable, error } = await telnoNumbers();

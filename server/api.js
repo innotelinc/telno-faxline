@@ -24,13 +24,17 @@ import {
   simulateInbound,
 } from './engine.js';
 import { broadcast, clientCount } from './hub.js';
-import { faxNumbers } from './telno.js';
+import { deleteInboundFax, faxNumbers } from './telno.js';
 import { deliverWebhook } from './webhooks.js';
 
 const MAX_JSON_BODY = 1_000_000;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const QUALITIES = ['standard', 'fine', 'ultra'];
 const API_KEY_SCOPES = ['read', 'write'];
+// Simulated faxes exist so a development copy has something to exercise. A
+// deployment facing real numbers must not offer them at all, so the routes are
+// off unless the environment asks for them.
+const devTools = () => process.env.FAXLINE_DEV_TOOLS === '1';
 
 class HttpError extends Error {
   constructor(status, message, details = null) {
@@ -382,9 +386,27 @@ const routes = [
     return { fax: faxPayload(next) };
   }),
 
-  route('DELETE', '/api/faxes/:id', ({ params }) => {
+  route('DELETE', '/api/faxes/:id', async ({ params }) => {
     const fax = store.faxes.get(params.id);
     if (!fax) throw new HttpError(404, 'Fax not found.');
+    // A received fax exists in the console too. Delete it there first: a row
+    // removed here and not there would be imported again on the next sync, so
+    // the operator would watch a deleted fax come back.
+    if (fax.direction === 'in' && fax.provider === 'telno' && fax.provider_ref) {
+      try {
+        await deleteInboundFax(fax.provider_ref);
+      } catch (error) {
+        throw new HttpError(
+          502,
+          `The console did not delete this fax, so it is still here: ${error.message}`,
+        );
+      }
+    }
+    if (fax.direction === 'in') {
+      for (const doc of fax.documents || []) {
+        if (doc?.id) store.files.remove(doc.id);
+      }
+    }
     store.faxes.remove(fax.id);
     store.events.log({ type: 'fax.deleted', faxId: null, message: `Deleted fax ${fax.subject || fax.id}` });
     broadcast('fax.deleted', { id: fax.id });
@@ -442,6 +464,25 @@ const routes = [
   route('GET', '/api/faxes/:id/pdf', ({ params, res }) => {
     const fax = store.faxes.get(params.id);
     if (!fax) throw new HttpError(404, 'Fax not found.');
+    // A fax received by the switch is already a PDF: its pages were converted
+    // from the TIFF res_fax wrote. Serving the composed cover instead would
+    // hand back a page that was never received.
+    const received = (fax.direction === 'in' ? fax.documents || [] : [])
+      .map((doc) => (doc?.id ? store.files.get(doc.id) : null))
+      .find((doc) => doc && String(doc.mime || '') === 'application/pdf');
+    if (received) {
+      const file = store.files.read(received.id);
+      if (file) {
+        res.writeHead(200, {
+          'Content-Type': 'application/pdf',
+          'Content-Length': file.buffer.length,
+          'Content-Disposition': `attachment; filename="fax-${fax.id}.pdf"`,
+          'Cache-Control': 'no-store',
+        });
+        res.end(file.buffer);
+        return undefined;
+      }
+    }
     const render =
       fax.render ||
       renderFor({
@@ -696,6 +737,7 @@ const routes = [
   /* -------------------------------------------------------------- dev tools */
 
   route('POST', '/api/dev/simulate-inbound', async ({ req }) => {
+    if (!devTools()) throw new HttpError(404, 'Not found.');
     const body = await readJson(req).catch(() => ({}));
     const fax = simulateInbound({ numberId: body.numberId || null });
     void deliverWebhook('fax.received', fax);
@@ -703,11 +745,13 @@ const routes = [
   }),
 
   route('POST', '/api/dev/fail-next', async ({ req }) => {
+    if (!devTools()) throw new HttpError(404, 'Not found.');
     const body = await readJson(req).catch(() => ({}));
     return { forceFail: setForceFail(body.enabled !== false) };
   }),
 
   route('POST', '/api/dev/reset', () => {
+    if (!devTools()) throw new HttpError(404, 'Not found.');
     store.resetDemo();
     broadcast('workspace.reset', { at: nowIso() });
     return { reset: true };

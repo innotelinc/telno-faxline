@@ -220,7 +220,19 @@ test('a received fax appears in the inbox with its page as a real PDF', async ()
     headers: { 'x-faxline-token': TOKEN },
   });
   assert.equal(download.headers.get('content-type'), 'application/pdf');
+  assert.match(download.headers.get('content-disposition') || '', /^attachment/, 'the download link saves the file');
   assert.deepEqual(Buffer.from(await download.arrayBuffer()), PDF, 'the PDF is the received page, not a composed cover');
+
+  // The drawer previews the same PDF in an iframe, and a browser downloads an
+  // attachment instead of rendering it. ?inline=1 is what keeps the preview a
+  // preview.
+  const preview = await fetch(`${base()}/api/faxes/${fax.id}/pdf?inline=1`, {
+    headers: { 'x-faxline-token': TOKEN },
+  });
+  assert.equal(preview.status, 200);
+  assert.equal(preview.headers.get('content-type'), 'application/pdf');
+  assert.match(preview.headers.get('content-disposition') || '', /^inline/);
+  assert.deepEqual(Buffer.from(await preview.arrayBuffer()), PDF);
 });
 
 test('a failed reception is shown, not invented as a page', async () => {

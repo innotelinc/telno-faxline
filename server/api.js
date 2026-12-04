@@ -462,9 +462,13 @@ const routes = [
     return undefined;
   }),
 
-  route('GET', '/api/faxes/:id/pdf', ({ params, res }) => {
+  route('GET', '/api/faxes/:id/pdf', ({ params, res, query }) => {
     const fax = store.faxes.get(params.id);
     if (!fax) throw new HttpError(404, 'Fax not found.');
+    // The drawer previews this PDF in an iframe. A browser downloads any PDF
+    // sent as an attachment instead of rendering it, so the preview asks for
+    // ?inline=1 while the download links keep the attachment disposition.
+    const disposition = query?.get('inline') === '1' ? 'inline' : 'attachment';
     // A fax received by the switch is already a PDF: its pages were converted
     // from the TIFF res_fax wrote. Serving the composed cover instead would
     // hand back a page that was never received.
@@ -477,7 +481,7 @@ const routes = [
         res.writeHead(200, {
           'Content-Type': 'application/pdf',
           'Content-Length': file.buffer.length,
-          'Content-Disposition': `attachment; filename="fax-${fax.id}.pdf"`,
+          'Content-Disposition': `${disposition}; filename="fax-${fax.id}.pdf"`,
           'Cache-Control': 'no-store',
         });
         res.end(file.buffer);
@@ -500,7 +504,7 @@ const routes = [
     res.writeHead(200, {
       'Content-Type': 'application/pdf',
       'Content-Length': pdf.length,
-      'Content-Disposition': `attachment; filename="fax-${fax.id}.pdf"`,
+      'Content-Disposition': `${disposition}; filename="fax-${fax.id}.pdf"`,
       'Cache-Control': 'no-store',
     });
     res.end(pdf);

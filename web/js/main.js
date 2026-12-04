@@ -38,13 +38,6 @@ const state = {
   faxListener: null,
 };
 
-/**
- * Where "Back to platform" goes. The console that proxies this workspace
- * stamps its own root into the page; empty means a standalone run, which has
- * no platform to go back to.
- */
-const PLATFORM_RETURN = (document.querySelector('meta[name="faxline-return"]')?.content || '').trim();
-
 const ROUTES = {
   '/overview': { file: 'overview', title: 'Overview', navKey: 'overview' },
   '/send': { file: 'send', title: 'Send fax', navKey: 'send' },
@@ -141,9 +134,6 @@ function topbarHtml() {
   return `
     <header class="topbar">
       <button class="icon-btn hide-sm" data-action="toggle-nav" aria-label="Toggle sidebar" aria-expanded="false" aria-controls="sidebar">${icon('menu', 18)}</button>
-      ${PLATFORM_RETURN
-        ? `<a class="btn btn--ghost btn--sm topbar__back" href="${esc(PLATFORM_RETURN)}" data-platform-return>${icon('chevronLeft', 14)}<span>Back to platform</span></a>`
-        : ''}
       <a class="brand" href="${BASE}/overview" data-link aria-label="Telno Faxline home">
         <span class="brand__mark">${icon('printer', 16)}</span>
         <span class="brand__name">Telno Faxline</span>
@@ -491,7 +481,7 @@ export async function openFax(id) {
           <a class="section-link" href="${BASE}/api/faxes/${encodeURIComponent(fax.id)}/pdf" download>Download PDF ${icon('download', 12)}</a>
         </div>
         ${receivedPdf
-          ? `<iframe class="fax-page-viewer" title="Received fax pages" src="${BASE}/api/faxes/${encodeURIComponent(fax.id)}/pdf" style="width:100%;height:540px;border:1px solid var(--border);border-radius:12px;background:#fff"></iframe>
+          ? `<iframe class="fax-page-viewer" title="Received fax pages" src="${BASE}/api/faxes/${encodeURIComponent(fax.id)}/pdf?inline=1" style="width:100%;height:540px;border:1px solid var(--border);border-radius:12px;background:#fff"></iframe>
              <p class="faint" style="font-size:var(--fs-1);margin-top:6px">The PDF is the page the switch received.</p>`
           : `<div class="page-strip">
           ${(render.pages || [])

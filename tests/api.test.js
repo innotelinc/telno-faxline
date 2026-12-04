@@ -276,8 +276,13 @@ test('creates a fax, renders its pages and exports a PDF', async () => {
   const pdf = await bytes(`/api/faxes/${fax.id}/pdf`);
   assert.equal(pdf.status, 200);
   assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+  assert.match(pdf.headers.get('content-disposition') || '', /^attachment/);
   assert.equal(pdf.buffer.subarray(0, 4).toString('latin1'), '%PDF');
   assert.ok(pdf.buffer.length > 1000);
+
+  const preview = await bytes(`/api/faxes/${fax.id}/pdf?inline=1`);
+  assert.equal(preview.status, 200);
+  assert.match(preview.headers.get('content-disposition') || '', /^inline/, 'the preview renders instead of downloading');
 });
 
 test('rejects invalid fax payloads', async () => {

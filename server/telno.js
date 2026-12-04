@@ -76,6 +76,22 @@ export async function deleteInboundFax(ref) {
   return true;
 }
 
+/**
+ * Remove an outbound fax at the console, for a delete made here.
+ *
+ * The console owns the row; forgetting it here alone would copy it back on the
+ * next outbound sync, so the console goes first and the local row follows.
+ */
+export async function deleteOutboundFax(ref) {
+  const response = await fetch(`${TELNO_URL}/api/faxline/outbound/${encodeURIComponent(ref)}`, {
+    method: 'DELETE',
+    headers: { accept: 'application/json', 'x-faxline-token': TOKEN },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error(`the console answered ${response.status}`);
+  return true;
+}
+
 /** The workspace's numbers, with the default marked the way the composer expects. */
 export async function faxNumbers(preferredId = '') {
   const { numbers, reachable, error } = await telnoNumbers();

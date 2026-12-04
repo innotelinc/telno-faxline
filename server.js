@@ -6,6 +6,7 @@ import { handleApi } from './server/api.js';
 import { store } from './server/store.js';
 import { resumePending } from './server/engine.js';
 import { startInboundSync } from './server/inbound.js';
+import { startOutboundSync } from './server/outbound.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.join(ROOT, 'web');
@@ -200,6 +201,8 @@ resumePending();
 // Inbound faxes are the console's: this copies what the switch received into
 // the workspace's own inbox, starting with whatever is already there.
 startInboundSync();
+// A fax the console sent shows here too: one outbox, two screens.
+startOutboundSync();
 
 server.listen(PORT, HOST, () => {
   const provider = process.env.FAX_PROVIDER || 'simulator';

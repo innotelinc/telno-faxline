@@ -27,7 +27,7 @@ import {
   simulateInbound,
 } from './engine.js';
 import { broadcast, clientCount } from './hub.js';
-import { deleteInboundFax, faxNumbers } from './telno.js';
+import { deleteInboundFax, deleteOutboundFax, faxNumbers } from './telno.js';
 import { deliverWebhook } from './webhooks.js';
 
 const MAX_JSON_BODY = 1_000_000;
@@ -361,6 +361,12 @@ const routes = [
   }, { status: 201 }),
 
   route('POST', '/api/faxes/:id/retry', async ({ params }) => {
+    // A console fax is transmitted by the console; retrying it here would send
+    // the same document twice. Its Send now button is the retry.
+    const local = store.faxes.get(params.id);
+    if (local?.provider === 'telno-console') {
+      throw new HttpError(409, 'This fax was sent from the Telno console — resend it there.');
+    }
     const fax = await retryFax(params.id);
     if (!fax) throw new HttpError(404, 'Fax not found.');
     return { fax: faxPayload(store.faxes.get(params.id)) };
@@ -398,6 +404,18 @@ const routes = [
     if (fax.direction === 'in' && fax.provider === 'telno' && fax.provider_ref) {
       try {
         await deleteInboundFax(fax.provider_ref);
+      } catch (error) {
+        throw new HttpError(
+          502,
+          `The console did not delete this fax, so it is still here: ${error.message}`,
+        );
+      }
+    }
+    // An outbound fax the console sent is the console's row too: delete it
+    // there first, or the next outbound sync brings it back.
+    if (fax.direction === 'out' && fax.provider === 'telno-console' && fax.provider_ref) {
+      try {
+        await deleteOutboundFax(fax.provider_ref);
       } catch (error) {
         throw new HttpError(
           502,

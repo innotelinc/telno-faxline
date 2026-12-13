@@ -1058,7 +1058,7 @@ function seedFaxes() {
       timeline: [
         { at: created.toISOString(), status: 'received', label: 'Received', detail: `${pages} page(s) from ${sender.number}` },
       ],
-      documents: [],
+      documents: [document],
       render,
       tags: ['Inbound'],
       read: !unread,

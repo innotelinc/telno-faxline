@@ -257,6 +257,52 @@ async function authenticate(req) {
 
 /* ------------------------------------------------------------------- routes */
 
+/**
+ * Delete a fax here, and in the console when the console owns the row.
+ *
+ * A received fax exists in the console too. Delete it there first: a row removed
+ * here and not there would be imported again on the next sync, so the operator
+ * would watch a deleted fax come back. The same is true of a fax the console
+ * sent. The single row and the bulk action both come through here, so they
+ * cannot disagree about the mirror.
+ */
+async function removeFax(fax) {
+  if (fax.direction === 'in' && fax.provider === 'telno' && fax.provider_ref) {
+    try {
+      await deleteInboundFax(fax.provider_ref);
+    } catch (error) {
+      throw new HttpError(
+        502,
+        `The console did not delete this fax, so it is still here: ${error.message}`,
+      );
+    }
+  }
+  if (fax.direction === 'out' && fax.provider === 'telno-console' && fax.provider_ref) {
+    try {
+      await deleteOutboundFax(fax.provider_ref);
+    } catch (error) {
+      throw new HttpError(
+        502,
+        `The console did not delete this fax, so it is still here: ${error.message}`,
+      );
+    }
+  }
+  if (fax.direction === 'in') {
+    for (const doc of fax.documents || []) {
+      if (!doc?.id) continue;
+      // The page images are separate files, one per page; they go with the
+      // document or they stay on disk with nothing pointing at them.
+      const pageCount = Array.isArray(doc.pageIds) ? doc.pageIds.length : Number(doc.pages) || 1;
+      for (let page = 1; page <= pageCount; page += 1) store.files.remove(`${doc.id}-p${page}`);
+      store.files.remove(doc.id);
+    }
+  }
+  store.faxes.remove(fax.id);
+  store.events.log({ type: 'fax.deleted', faxId: null, message: `Deleted fax ${fax.subject || fax.id}` });
+  broadcast('fax.deleted', { id: fax.id });
+  broadcast('stats.stale', { at: nowIso() });
+}
+
 const route = (method, pattern, handler, options = {}) => ({
   method,
   matcher: new RegExp(`^${pattern.replace(/:[a-zA-Z]+/g, '([^/]+)')}/?$`),
@@ -309,6 +355,7 @@ const routes = [
       search: (query.get('search') || '').trim(),
       starred: query.get('starred') === 'true',
       unread: query.get('unread') === 'true',
+      archived: query.get('archived') || '',
       sort: query.get('sort') || 'newest',
       limit: Number(query.get('limit')) || 50,
       offset: Number(query.get('offset')) || 0,
@@ -424,48 +471,62 @@ const routes = [
     return { fax: faxPayload(next) };
   }),
 
+  /**
+   * One gesture over many rows: read, archived, or deleted.
+   *
+   * The single-fax routes stay the model; this only repeats them. A delete
+   * still goes through the console first, because a row removed here alone
+   * would be imported again on the next sync — the whole point of one history.
+   * A row that fails is reported and does not stop the ones after it.
+   */
+  route('POST', '/api/faxes/bulk', async ({ req }) => {
+    const body = await readJson(req);
+    const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map((id) => String(id)).filter(Boolean))].slice(0, 200);
+    if (!ids.length) throw new HttpError(422, 'Select at least one fax.');
+    const action = String(body.action || '');
+    if (!['read', 'archive', 'unarchive', 'delete'].includes(action)) {
+      throw new HttpError(422, 'Choose read, archive, unarchive or delete.');
+    }
+
+    const updated = [];
+    const deleted = [];
+    const failed = [];
+    for (const id of ids) {
+      const fax = store.faxes.get(id);
+      if (!fax) {
+        failed.push({ id, error: 'Fax not found.' });
+        continue;
+      }
+      try {
+        if (action === 'delete') {
+          await removeFax(fax);
+          deleted.push(id);
+          continue;
+        }
+        const patch = action === 'read' ? { read: true } : { archived: action === 'archive' };
+        const next = store.faxes.update(id, patch);
+        broadcast('fax.updated', { fax: next });
+        updated.push(faxPayload(next));
+      } catch (error) {
+        failed.push({ id, error: error.message });
+      }
+    }
+    if (action === 'delete' && deleted.length) {
+      store.events.log({
+        type: 'fax.deleted',
+        faxId: null,
+        message: `Deleted ${deleted.length} fax${deleted.length === 1 ? '' : 'es'}`,
+      });
+      broadcast('stats.stale', { at: nowIso() });
+    }
+    if (action === 'read') broadcast('counts.stale', {});
+    return { action, updated, deleted, failed, at: nowIso() };
+  }),
+
   route('DELETE', '/api/faxes/:id', async ({ params }) => {
     const fax = store.faxes.get(params.id);
     if (!fax) throw new HttpError(404, 'Fax not found.');
-    // A received fax exists in the console too. Delete it there first: a row
-    // removed here and not there would be imported again on the next sync, so
-    // the operator would watch a deleted fax come back.
-    if (fax.direction === 'in' && fax.provider === 'telno' && fax.provider_ref) {
-      try {
-        await deleteInboundFax(fax.provider_ref);
-      } catch (error) {
-        throw new HttpError(
-          502,
-          `The console did not delete this fax, so it is still here: ${error.message}`,
-        );
-      }
-    }
-    // An outbound fax the console sent is the console's row too: delete it
-    // there first, or the next outbound sync brings it back.
-    if (fax.direction === 'out' && fax.provider === 'telno-console' && fax.provider_ref) {
-      try {
-        await deleteOutboundFax(fax.provider_ref);
-      } catch (error) {
-        throw new HttpError(
-          502,
-          `The console did not delete this fax, so it is still here: ${error.message}`,
-        );
-      }
-    }
-    if (fax.direction === 'in') {
-      for (const doc of fax.documents || []) {
-        if (!doc?.id) continue;
-        // The page images are separate files, one per page; they go with the
-        // document or they stay on disk with nothing pointing at them.
-        const pageCount = Array.isArray(doc.pageIds) ? doc.pageIds.length : Number(doc.pages) || 1;
-        for (let page = 1; page <= pageCount; page += 1) store.files.remove(`${doc.id}-p${page}`);
-        store.files.remove(doc.id);
-      }
-    }
-    store.faxes.remove(fax.id);
-    store.events.log({ type: 'fax.deleted', faxId: null, message: `Deleted fax ${fax.subject || fax.id}` });
-    broadcast('fax.deleted', { id: fax.id });
-    broadcast('stats.stale', { at: nowIso() });
+    await removeFax(fax);
     return { deleted: true, id: fax.id };
   }),
 

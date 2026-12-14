@@ -481,8 +481,11 @@ export async function render(ctx) {
 }
 
 function providerNote(state) {
-  if (state.provider?.mode !== 'live') {
-    return 'No provider is configured, so a send is refused rather than simulated.';
+  if (state.provider?.mode === 'live') {
+    return `Live via ${state.provider?.name || 'provider'} · the switch reports the result back here.`;
   }
-  return `Live via ${state.provider?.name || 'provider'} · status arrives by webhook.`;
+  if (state.provider?.mode === 'simulated') {
+    return 'Simulator active: this fax is rendered and marked delivered here, but nothing reaches a phone line.';
+  }
+  return 'No provider is configured, so a send is refused rather than simulated.';
 }

@@ -12,6 +12,7 @@ export async function render(ctx) {
       { key: 'all', label: 'All', match: () => true },
       { key: 'unread', label: 'Unread', match: (fax) => !fax.read },
       { key: 'starred', label: 'Starred', match: (fax) => fax.starred },
+      { key: 'archived', label: 'Archived', match: (fax) => fax.archived },
     ],
     emptyTitle: 'Inbox is clear',
     emptyText: 'Inbound faxes land here automatically, with unread tracking and PDF export.',

@@ -14,7 +14,10 @@ import {
 } from './util.js';
 import { buildFaxRender, renderFaxPdf, textDocumentPages } from './render.js';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+// The database and the stored fax bytes live on a mounted volume in a
+// deployment, so the directory is configurable; `data/` beside the code is the
+// local default (and what a developer expects from a checkout).
+const DATA_DIR = path.resolve(process.env.FAXLINE_DATA_DIR || path.join(process.cwd(), 'data'));
 const FILES_DIR = path.join(DATA_DIR, 'files');
 fs.mkdirSync(FILES_DIR, { recursive: true });
 
@@ -497,6 +500,10 @@ const faxes = {
       search,
       starred,
       unread,
+      // `only` is the archived view; `all` is what the list screens load so
+      // their Archived tab has rows to show. Everything else excludes archived
+      // faxes, because filing one away means it is out of the working list.
+      archived = '',
       limit = 50,
       offset = 0,
       from,
@@ -521,6 +528,8 @@ const faxes = {
     }
     if (starred) where.push('starred = 1');
     if (unread) where.push('read = 0');
+    if (archived === 'only') where.push('archived = 1');
+    else if (archived !== 'all') where.push('archived = 0');
     if (from) {
       where.push('created_at >= ?');
       params.push(from);
@@ -1139,11 +1148,15 @@ export function seedDemo() {
     });
   }
 
+  // The demo history keeps its own identity; a real workspace is Telno's.
   settings.update({
     defaultNumberId: insertedNumbers[0].id,
-    workspaceName: DEFAULT_SETTINGS.workspaceName,
-    coverHeader: DEFAULT_SETTINGS.coverHeader,
-    senderName: DEFAULT_SETTINGS.senderName,
+    workspaceName: 'Meridian Group',
+    userName: 'Avery Chen',
+    userRole: 'Fax operations',
+    userEmail: 'ops@meridiangroup.com',
+    coverHeader: 'Meridian Group',
+    senderName: 'Meridian Group',
   });
 
   seedFaxes();

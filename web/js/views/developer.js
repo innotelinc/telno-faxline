@@ -192,7 +192,7 @@ export async function render(ctx) {
               <h2 class="card__title">Provider</h2>
               <p class="card__desc">${esc(provider.name || 'No provider')}</p>
             </div>
-            <span class="pill ${provider.mode === 'live' ? 'pill--success' : 'pill--warning'}">${esc(provider.mode || 'simulated')}</span>
+            <span class="pill ${provider.mode === 'live' ? 'pill--success' : provider.mode === 'simulated' ? 'pill--muted' : 'pill--warning'}">${esc(provider.mode || 'simulated')}</span>
           </div>
           <div class="card__body stack">
             <p class="muted" style="font-size:var(--fs-2);line-height:1.55">${esc(provider.description || '')}</p>

@@ -102,11 +102,20 @@ function sidebarHtml() {
   }).join('');
 
   const provider = state.provider;
-  const planTitle = provider?.mode === 'live' ? `${provider?.name ?? 'Provider'} connected` : 'No live provider';
+  const mode = provider?.mode || 'unconfigured';
+  const planTitle =
+    mode === 'live'
+      ? `${provider?.name ?? 'Provider'} connected`
+      : mode === 'simulated'
+        ? 'Simulator active'
+        : 'No provider configured';
   const planText =
-    provider?.mode === 'live'
+    mode === 'live'
       ? 'Transmissions are handled by your configured provider.'
-      : 'Sends are refused until a provider is configured. Nothing is simulated.';
+      : mode === 'simulated'
+        ? 'Documents are rendered here and never reach a phone line.'
+        : 'Sends are refused until a provider is configured. Nothing is simulated.';
+  const providerReady = mode === 'live' || mode === 'simulated';
 
   return `
     <div class="nav">${groups}</div>
@@ -114,7 +123,7 @@ function sidebarHtml() {
       <div class="plan-card">
         <p class="plan-card__title">${esc(planTitle)}</p>
         <p class="plan-card__text">${esc(planText)}</p>
-        <div class="meter" role="presentation"><div class="meter__fill" style="width:${provider?.mode === 'live' ? 82 : 0}%"></div></div>
+        <div class="meter" role="presentation"><div class="meter__fill" style="width:${mode === 'live' ? 82 : mode === 'simulated' ? 46 : 0}%"></div></div>
         <a class="section-link" href="${BASE}/developer" data-link>Provider settings ${icon('arrowRight', 12)}</a>
       </div>
       <div class="sidebar__links">
@@ -122,8 +131,12 @@ function sidebarHtml() {
         <a href="${BASE}/settings" data-link>Docs</a>
       </div>
       <div class="sidebar__status">
-        <span class="status-dot ${provider?.mode === 'live' ? '' : 'status-dot--warn'}"></span>
-        ${provider?.mode === 'live' ? esc(provider?.name || 'Provider') : 'No provider configured'}
+        <span class="status-dot ${providerReady ? '' : 'status-dot--warn'}"></span>
+        ${mode === 'live'
+          ? esc(provider?.name || 'Provider')
+          : mode === 'simulated'
+            ? 'Simulator (no phone line)'
+            : 'No provider configured'}
         <span class="faint">· v1.0</span>
       </div>
     </div>`;
@@ -149,7 +162,9 @@ function topbarHtml() {
       </button>
       ${provider?.mode === 'live'
         ? `<span class="demo-pill" title="Live provider active"><span class="demo-pill__pulse"></span><span class="demo-pill__label">Live</span></span>`
-        : `<span class="demo-pill" title="No provider configured: sends are refused"><span class="demo-pill__pulse"></span><span class="demo-pill__label">Not configured</span></span>`}
+        : provider?.mode === 'simulated'
+          ? `<span class="demo-pill" title="Simulator active: nothing reaches a phone line"><span class="demo-pill__pulse"></span><span class="demo-pill__label">Simulator</span></span>`
+          : `<span class="demo-pill" title="No provider configured: sends are refused"><span class="demo-pill__pulse"></span><span class="demo-pill__label">Not configured</span></span>`}
       <div class="topbar__spacer"></div>
       <button class="search-trigger" data-action="open-palette" aria-label="Search workspace">
         ${icon('search', 14)}<span>Search workspace…</span><kbd>⌘K</kbd>

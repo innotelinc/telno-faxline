@@ -614,6 +614,55 @@ test('stars, reads and deletes a fax', async () => {
   assert.equal(gone.status, 404);
 });
 
+test('bulk actions read, archive and delete selected faxes', async () => {
+  const created = [];
+  for (const [index, subject] of ['Bulk read A', 'Bulk read B'].entries()) {
+    const made = await request('POST', '/api/faxes', {
+      json: { to: `+1 (212) 555-01${20 + index}`, subject },
+    });
+    assert.equal(made.status, 201);
+    created.push(made.body.fax.id);
+  }
+
+  const read = await request('POST', '/api/faxes/bulk', { json: { ids: created, action: 'read' } });
+  assert.equal(read.status, 200);
+  assert.equal(read.body.updated.length, 2);
+  assert.ok(read.body.updated.every((fax) => fax.read));
+
+  const archived = await request('POST', '/api/faxes/bulk', { json: { ids: created, action: 'archive' } });
+  assert.equal(archived.status, 200);
+  assert.equal(archived.body.updated.length, 2);
+  assert.ok(archived.body.updated.every((fax) => fax.archived));
+
+  // Filing a fax away takes it out of the working list; the Archived tab loads
+  // it through `archived=all`, and `archived=only` returns just those rows.
+  const working = await request('GET', '/api/faxes?direction=out&limit=100');
+  assert.ok(working.body.items.every((fax) => !created.includes(fax.id)));
+  const all = await request('GET', '/api/faxes?direction=out&limit=100&archived=all');
+  assert.equal(all.body.items.filter((fax) => created.includes(fax.id)).length, 2);
+  const only = await request('GET', '/api/faxes?direction=out&limit=100&archived=only');
+  assert.ok(only.body.items.every((fax) => fax.archived));
+  assert.ok(only.body.items.some((fax) => created.includes(fax.id)));
+
+  const restored = await request('POST', '/api/faxes/bulk', { json: { ids: [created[0]], action: 'unarchive' } });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.body.updated[0].archived, false);
+
+  const removed = await request('POST', '/api/faxes/bulk', { json: { ids: created, action: 'delete' } });
+  assert.equal(removed.status, 200);
+  assert.equal(removed.body.deleted.length, 2);
+  for (const id of created) {
+    const gone = await request('GET', `/api/faxes/${id}`);
+    assert.equal(gone.status, 404);
+  }
+
+  // An empty selection and an unknown verb are refused before any row moves.
+  const empty = await request('POST', '/api/faxes/bulk', { json: { ids: [], action: 'read' } });
+  assert.equal(empty.status, 422);
+  const unknown = await request('POST', '/api/faxes/bulk', { json: { ids: ['fax_anything'], action: 'explode' } });
+  assert.equal(unknown.status, 422);
+});
+
 test('holds a scheduled fax and cancels it', async () => {
   const created = await request('POST', '/api/faxes', {
     json: {

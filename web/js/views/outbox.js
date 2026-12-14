@@ -14,6 +14,7 @@ export async function render(ctx) {
       { key: 'sending', label: 'In flight', match: (fax) => ['queued', 'sending'].includes(fax.status) },
       { key: 'scheduled', label: 'Scheduled', match: (fax) => fax.status === 'scheduled' },
       { key: 'failed', label: 'Failed', match: (fax) => ['failed', 'cancelled'].includes(fax.status) },
+      { key: 'archived', label: 'Archived', match: (fax) => fax.archived },
     ],
     emptyTitle: 'No transmissions yet',
     emptyText: 'Compose a fax and it will appear here with a live delivery timeline.',

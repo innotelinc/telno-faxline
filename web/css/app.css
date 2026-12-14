@@ -1776,3 +1776,43 @@ kbd {
     transition-duration: 1ms !important;
   }
 }
+
+/* Selecting rows: one gesture over many faxes. The checkbox column is its own
+   narrow cell so the table keeps its rhythm, and the bar only exists while a
+   selection does. */
+.table .check {
+  width: 34px;
+  padding-right: 0;
+}
+.table .check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent, #757cf2);
+  cursor: pointer;
+}
+.bulk-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-2, rgba(0, 0, 0, 0.03));
+}
+.bulk-bar[hidden] {
+  display: none;
+}
+.bulk-bar__count {
+  font-size: var(--fs-1);
+  font-weight: 600;
+}
+.bulk-bar__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.fax-row--archived .cell-title {
+  opacity: 0.75;
+}

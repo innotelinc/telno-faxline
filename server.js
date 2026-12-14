@@ -13,8 +13,8 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.join(ROOT, 'web');
 const PORT = Number(process.env.PORT) || 4321;
 const HOST = process.env.HOST || '127.0.0.1';
-// The path the console serves this workspace under. Empty means root, which is
-// how a local run still works; set to /faxline behind the Telno proxy.
+// A fixed mount path, for a deployment that only ever answers one door. Empty
+// lets each request say where it is mounted (see mountFor).
 const BASE = (process.env.FAXLINE_BASE || '').replace(/\/+$/, '');
 // The console's proof that a request came through it and not off the LAN.
 // Empty disables the check, for a laptop run with nothing to protect.
@@ -70,7 +70,27 @@ function sendStatic(res, filePath, status = 200) {
   }
 }
 
-function sendHtml(res, status = 200) {
+/**
+ * Where this request is mounted.
+ *
+ * One process answers two doors: its own hostname at the root, and the console's
+ * `/faxline` proxy, which forwards the prefix instead of stripping it. A mount
+ * fixed at boot could only serve one of them — behind the console the page asked
+ * for `/js/main.js`, which is the console's own bundle, so the workspace sat on
+ * its "Starting…" screen and never booted. So the prefix is read per request:
+ * the configured base wins, then the proxy's header, then the path itself.
+ */
+function mountFor(req) {
+  if (BASE) return BASE;
+  const forwarded = String(req.headers['x-forwarded-prefix'] || '')
+    .trim()
+    .replace(/\/+$/, '');
+  if (/^\/[A-Za-z0-9._-]+$/.test(forwarded)) return forwarded;
+  const first = String(req.url || '').split('?')[0].split('/')[1] || '';
+  return first === 'faxline' ? '/faxline' : '';
+}
+
+function sendHtml(res, status = 200, base = BASE) {
   let html;
   try {
     html = fs.readFileSync(path.join(WEB_DIR, 'index.html'), 'utf8');
@@ -78,13 +98,13 @@ function sendHtml(res, status = 200) {
     return false;
   }
   const metas = [];
-  if (BASE) {
+  if (base) {
     // Every asset is absolute in the source page; under a prefix it has to be
     // asked for at the prefixed path or the browser would fetch the console's
     // own /js/main.js. The meta tag is how the client learns its base without
     // an inline script (the CSP allows no inline script, deliberately).
-    html = html.replace(/(href|src)="\//g, `$1="${BASE}/`);
-    metas.push(`<meta name="faxline-base" content="${BASE}" />`);
+    html = html.replace(/(href|src)="\//g, `$1="${base}/`);
+    metas.push(`<meta name="faxline-base" content="${base}" />`);
   }
   // The console proxy says where its own root is. That is the only thing that
   // makes a "Back to Telno" link correct: the workspace cannot know the
@@ -133,18 +153,21 @@ const server = http.createServer(async (req, res) => {
     // through to the page, so the client got HTML where it expected JSON and
     // died reading `data.settings` — "Telno Faxline cannot start".
     let pathname = decodeURIComponent(url.pathname);
-    if (BASE) {
-      if (pathname === BASE) {
-        res.writeHead(308, { Location: `${BASE}/` });
+    const base = mountFor(req);
+    if (base) {
+      if (pathname === base) {
+        res.writeHead(308, { Location: `${base}/` });
         res.end();
         return;
       }
-      if (!pathname.startsWith(`${BASE}/`)) {
-        res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Not found');
-        return;
+      if (pathname.startsWith(`${base}/`)) {
+        pathname = pathname.slice(base.length) || '/';
+      } else {
+        // A request outside the mount only reaches the page or an asset when
+        // the path is already the app's own (its hostname), never under a
+        // prefix it was not mounted at.
+        pathname = '/';
       }
-      pathname = pathname.slice(BASE.length) || '/';
     }
 
     if (pathname.startsWith('/api/')) {
@@ -154,7 +177,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/' || pathname === '') {
-      if (sendHtml(res)) return;
+      if (sendHtml(res, 200, base)) return;
     }
     const candidate = path.join(WEB_DIR, pathname);
     const normalized = path.resolve(candidate);
@@ -167,7 +190,7 @@ const server = http.createServer(async (req, res) => {
     if (fs.existsSync(normalized) && sendStatic(res, normalized)) return;
 
     if (!path.extname(pathname)) {
-      if (sendHtml(res)) return;
+      if (sendHtml(res, 200, base)) return;
     }
 
     res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });

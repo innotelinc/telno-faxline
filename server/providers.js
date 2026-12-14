@@ -1,9 +1,10 @@
 /**
  * Provider adapters.
  *
- * Faxline talks to a provider through one narrow interface so the platform is
- * plug-and-play: the built-in simulator needs no account, and live adapters are
- * enabled purely through environment variables.
+ * Telno is the provider: every fax is handed to the console's switch, which
+ * transmits it with res_fax over the SIP trunk. The simulator is not a product
+ * option — it exists only under FAXLINE_DEV_TOOLS so the test suite can run
+ * without a phone line.
  *
  *   { id, name, mode, requiredEnv, isConfigured(), send({fax, files, callbackUrl}), cancel(fax) }
  */
@@ -13,12 +14,13 @@ const env = (key) => String(process.env[key] ?? '').trim();
 
 const simulator = {
   id: 'simulator',
-  name: 'Telno Faxline Simulator',
+  name: 'Local test simulator',
   mode: 'simulated',
   docsUrl: 'https://example.com/faxline/providers',
   requiredEnv: [],
   isConfigured: () => true,
-  describe: () => 'Every transmission is rendered locally and simulated end-to-end. No account or key needed.',
+  describe: () =>
+    'Test transport: registered only under FAXLINE_DEV_TOOLS. Renders here and marks delivery without a phone line; never used by a deployment.',
   async send({ fax }) {
     return {
       providerRef: `sim_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
@@ -210,7 +212,13 @@ const telno = {
   },
 };
 
-const REGISTRY = { simulator, telno, telnyx, webhook };
+/** Test-only adapters are registered when the environment asks for them. */
+const devTools = () => env('FAXLINE_DEV_TOOLS') === '1';
+const adapters = () => (devTools() ? [simulator, telno, telnyx, webhook] : [telno, telnyx, webhook]);
+const REGISTRY = () => Object.fromEntries(adapters().map((provider) => [provider.id, provider]));
+
+/** True when this workspace is wired to the console's own switch. */
+const internalSwitchConfigured = () => Boolean(env('TELNO_URL') && env('FAXLINE_TOKEN'));
 
 /**
  * What a requested provider with no credentials is: a refusal, not a
@@ -225,7 +233,7 @@ function unavailable(requested) {
   return {
     id: 'unavailable',
     name: `${name} (not configured)`,
-    mode: 'live',
+    mode: 'unconfigured',
     docsUrl: '',
     requiredEnv: [],
     isConfigured: () => false,
@@ -239,27 +247,49 @@ function unavailable(requested) {
   };
 }
 
+/**
+ * The adapter this deployment sends through.
+ *
+ * The internal switch is the platform's own wire, not an optional carrier: when
+ * the console bridge is configured (`TELNO_URL` and `FAXLINE_TOKEN`), it is the
+ * provider unless an external adapter is named. With no bridge configured there
+ * is no carrier at all, so a send says so instead of pretending to deliver.
+ * `FAX_PROVIDER=simulator` does nothing outside FAXLINE_DEV_TOOLS.
+ */
 export function getProvider() {
-  const requested = (env('FAX_PROVIDER') || 'simulator').toLowerCase();
-  const provider = REGISTRY[requested];
+  const requested = (env('FAX_PROVIDER') || '').toLowerCase();
+  if (!requested || requested === 'simulator') {
+    if (internalSwitchConfigured()) return telno;
+    if (devTools() && requested === 'simulator') return simulator;
+    return unavailable('telno');
+  }
+  const provider = REGISTRY()[requested];
   if (!provider || !provider.isConfigured()) return unavailable(requested);
   return provider;
 }
 
 export function providerStatus() {
-  const requested = (env('FAX_PROVIDER') || 'simulator').toLowerCase();
+  const named = (env('FAX_PROVIDER') || '').toLowerCase();
+  const requested = named && !(named === 'simulator' && (internalSwitchConfigured() || !devTools()))
+    ? named
+    : internalSwitchConfigured()
+      ? 'telno'
+      : devTools() && named === 'simulator'
+        ? 'simulator'
+        : 'telno';
   const active = getProvider();
   return {
     requested,
     active: active.id,
     name: active.name,
     mode: active.mode,
+    configured: active.isConfigured(),
     description: active.describe(),
     docsUrl: active.docsUrl,
     requiredEnv: active.requiredEnv,
     configuredEnv: active.requiredEnv.filter((key) => Boolean(env(key))),
     fallback: requested !== active.id,
-    available: Object.values(REGISTRY).map((provider) => ({
+    available: adapters().map((provider) => ({
       id: provider.id,
       name: provider.name,
       mode: provider.mode,

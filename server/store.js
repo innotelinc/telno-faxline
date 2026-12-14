@@ -128,17 +128,17 @@ CREATE INDEX IF NOT EXISTS idx_events_created ON events (created_at DESC);
 `);
 
 export const DEFAULT_SETTINGS = {
-  workspaceName: 'Meridian Group',
-  userName: 'Avery Chen',
-  userRole: 'Fax operations',
-  userEmail: 'ops@meridiangroup.com',
-  timezone: 'America/Los_Angeles',
-  senderName: 'Meridian Group',
+  workspaceName: 'Telno Faxline',
+  userName: 'Fax desk',
+  userRole: '',
+  userEmail: '',
+  timezone: 'America/New_York',
+  senderName: 'Telno Faxline',
   defaultNumberId: '',
   retentionDays: 90,
   coverTemplate: 'branded',
   accent: '#757cf2',
-  coverHeader: 'Meridian Group',
+  coverHeader: 'Telno Faxline',
   coverFooter:
     'This transmission is confidential and intended only for the recipient named above. If received in error, please notify the sender and destroy all copies.',
   showPageNumbers: true,
